@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0A0A0B">
+<title>eltrace lite</title>
+<style>
+/* eltrace lite: the picture, a row of filters, three buttons. Nothing else. */
+:root{ --ink:#0A0A0B; --bone:#EFEAE1; --muted:rgba(239,234,225,.5); --red:#FF2E1F; --lime:#C8FF3D }
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--ink);color:var(--bone);overscroll-behavior:none}
+body{font:13px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;touch-action:manipulation}
+#gl{position:fixed;top:0;left:0;width:100%;height:100%;display:block}
+#vid{position:fixed;width:2px;height:2px;opacity:.001;pointer-events:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+
+#dock{
+  position:fixed;left:0;right:0;bottom:0;
+  padding:0 0 calc(14px + env(safe-area-inset-bottom));
+  background:linear-gradient(rgba(10,10,11,0),rgba(10,10,11,.85) 45%);
+}
+#strip{
+  display:flex;gap:18px;overflow-x:auto;scrollbar-width:none;
+  padding:14px calc(20px + env(safe-area-inset-right)) 12px calc(20px + env(safe-area-inset-left));
+}
+#strip::-webkit-scrollbar{display:none}
+#strip button{flex:none;color:var(--muted);white-space:nowrap;padding:4px 0}
+#strip button[aria-pressed=true]{color:var(--bone)}
+#bar{display:flex;align-items:center;justify-content:space-between;padding:6px 36px 0}
+#bar .side{width:44px;height:44px;display:grid;place-items:center;color:var(--bone)}
+#bar .side svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+/* tap for a photo, hold for a clip */
+#shutter{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;width:72px;height:72px;border-radius:50%;border:3px solid var(--bone);display:grid;place-items:center;touch-action:none}
+#shutter i{width:58px;height:58px;border-radius:50%;background:var(--bone);transition:all .15s ease}
+#shutter.rec{border-color:var(--red)}
+#shutter.rec i{width:26px;height:26px;border-radius:4px;background:var(--red)}
+
+#frozen{position:fixed;top:calc(16px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));
+  width:9px;height:9px;border-radius:50%;background:var(--red)}
+#out{position:fixed;left:16px;right:16px;bottom:calc(150px + env(safe-area-inset-bottom));
+  display:flex;gap:8px;justify-content:center}
+#out button,#out a{padding:10px 18px;border:1px solid rgba(239,234,225,.3);border-radius:999px;
+  background:rgba(10,10,11,.75);color:var(--bone);text-decoration:none}
+#msg{position:fixed;left:24px;right:24px;top:40%;text-align:center;color:var(--muted)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<video id="vid" playsinline muted loop></video>
+<span id="frozen" hidden></span>
+<p id="msg" hidden></p>
+<div id="out" hidden></div>
+
+<div id="dock">
+  <div id="strip"></div>
+  <div id="bar">
+    <button class="side" id="btnFile" aria-label="Open a video">
+      <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-4 4 3 3-2 6 4"/></svg>
+    </button>
+    <button id="shutter" aria-label="Tap for a photo, hold to record"><i></i></button>
+    <button class="side" id="btnCam" aria-label="Camera: start or flip">
+      <svg viewBox="0 0 24 24"><path d="M5 8h3l1.2-2h5.6L16 8h3a1 1 0 011 1v9a1 1 0 01-1 1H5a1 1 0 01-1-1V9a1 1 0 011-1z"/><circle cx="12" cy="13.5" r="3.4"/></svg>
+    </button>
+  </div>
+</div>
+<input id="file" type="file" accept="video/*" hidden>
+
+<script>
+(function(){
+"use strict";
+var canvas = document.getElementById('gl');
+var gl = canvas.getContext('webgl2', { alpha:false, depth:false, antialias:false, preserveDrawingBuffer:false });
+var msg = document.getElementById('msg');
+if(!gl){ msg.hidden = false; msg.textContent = 'This browser has no WebGL2.'; return; }
+var MOBILE = /iPhone|iPad|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+/* ---------- filters. Every value is the full app's, eased off a little ---------- */
+var FILTERS = [
+  ['Off',           { mode:-1 }],
+  ['Trace',         { mode:0,  persistence:.38, motionScale:.6,  threshold:.14, decay:.06,
+                      shift:.055, scan:.1, noise:.035, vig:.26 }],
+  ['Flicker',       { mode:8,  persistence:.07, motionScale:.47, chaos:.17, flicker:.78, soften:.12,
+                      sat:1.18, levels:6, shift:.065, noise:.05, vig:.34 }],
+  ['Light paint',   { mode:9,  persistence:.85, noise:.025, vig:.26 }],
+  ['Mush',          { mode:8,  persistence:.47, motionScale:.8, chaos:.08, push:.12, flicker:.32, soften:.85,
+                      sat:.92, noise:.025, vig:.42 }],
+  ['Smear',         { mode:0,  persistence:.74, motionScale:1.35, threshold:.065, decay:.03,
+                      shift:.11, scan:.12, noise:.05, vig:.34 }],
+  ['Lags',          { mode:4,  persistence:.42, motionScale:.68, threshold:.07,
+                      sat:.68, cells:.28, disp:.02, noise:.035, vig:.26 }],
+  ['ASCII',         { mode:0,  persistence:.5, motionScale:1, threshold:.07, ascii:14, noise:.025, vig:.26 }],
+  ['Negative',      { mode:0,  persistence:.25, motionScale:.43, threshold:.14, decay:.06, neg:.9, noise:.025, vig:.26 }],
+  ['Thermal',       { mode:0,  persistence:.25, motionScale:.43, threshold:.14, decay:.06, therm:.9, noise:.025, vig:.26 }],
+  ['Drip',          { mode:14, persistence:.5, motionScale:.85, noise:.025, vig:.26 }],
+  ['Long exposure', { mode:16, persistence:.8, noise:.025, vig:.26 }],
+  ['Codec view',    { mode:19, block:16, motionScale:1.35, threshold:.07, noise:.02 }],
+  ['Contour Ink',   { mode:25, persistence:.7, chaos:.5, noise:.02, vig:.26 }],
+  ['Codec Tide',    { mode:28, block:20, chaos:.45, noise:.02 }]
+];
+var F = FILTERS[1][1];
+
+/* ---------- shaders ---------- */
+var VERT = '#version 300 es\nin vec2 aPos;\nout vec2 vUv;\nvoid main(){ vUv = aPos; gl_Position = vec4(aPos * 2.0 - 1.0, 0.0, 1.0); }';
+var COMMON = `
+float hash11(float p){ p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float hash12(vec2 p){
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+vec2 hash22(vec2 p){
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+float vnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x),
+             mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p){
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++){ v += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; }
+  return v;
+}
+`;
+
+var FS_SOURCE = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 fragColor;
+uniform sampler2D uTex;
+uniform float uLive, uMirror, uSrcAspect, uDstAspect;
+void main(){
+  if (uLive < 0.5){ fragColor = vec4(0.039, 0.039, 0.043, 1.0); return; }
+  vec2 uv = vUv;
+  if (uMirror > 0.5) uv.x = 1.0 - uv.x;
+  vec2 sc = uSrcAspect > uDstAspect ? vec2(uDstAspect / uSrcAspect, 1.0) : vec2(1.0, uSrcAspect / uDstAspect);
+  fragColor = vec4(texture(uTex, clamp((uv - 0.5) * sc + 0.5, 0.0, 1.0)).rgb, 1.0);
+}`;
+var FS_COPY = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 fragColor;
+uniform sampler2D uTex;
+void main(){ fragColor = vec4(texture(uTex, vUv).rgb, 1.0); }`;
+
+var FS_MOTION = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 fragColor;
+uniform sampler2D uCur;
+uniform sampler2D uPrev;
+uniform vec2  uTexel;     // 1 / source size
+uniform float uBlock;     // block size, px
+uniform float uSearch;    // search radius, px
+uniform float uMode;      // 0 = block search, 1 = gradient
+` + COMMON + `
+void main(){
+  vec2 h = uBlock * uTexel * 0.25;
+  vec2 taps[4];
+  taps[0] = vec2(-h.x, -h.y);
+  taps[1] = vec2( h.x, -h.y);
+  taps[2] = vec2(-h.x,  h.y);
+  taps[3] = vec2( h.x,  h.y);
+
+  float zero = 0.0;
+  for (int k = 0; k < 4; k++){
+    zero += abs(luma(texture(uCur, vUv + taps[k]).rgb) - luma(texture(uPrev, vUv + taps[k]).rgb));
+  }
+  zero *= 0.25;
+
+  vec2 best = vec2(0.0);
+
+  if (uMode < 0.5){
+    float bestSad = 1e9;
+    float step9 = uSearch * 0.25;
+    for (int n = 0; n < 81; n++){
+      int i = n / 9;
+      int j = n - i * 9;
+      vec2 off = (vec2(float(i), float(j)) - 4.0) * step9;
+      float sad = 0.0;
+      for (int k = 0; k < 4; k++){
+        vec3 a = texture(uCur,  vUv + taps[k]).rgb;
+        vec3 b = texture(uPrev, vUv + taps[k] + off * uTexel).rgb;
+        sad += abs(a.r - b.r) + abs(a.g - b.g) + abs(a.b - b.b);
+      }
+      sad += length(off) * 0.004;      // bias toward the null vector
+      if (sad < bestSad){ bestSad = sad; best = off; }
+    }
+  } else {
+    float dt = luma(texture(uCur, vUv).rgb) - luma(texture(uPrev, vUv).rgb);
+    vec2 s = uBlock * uTexel * 0.5;
+    float dx = luma(texture(uCur, vUv + vec2(s.x, 0.0)).rgb) - luma(texture(uCur, vUv - vec2(s.x, 0.0)).rgb);
+    float dy = luma(texture(uCur, vUv + vec2(0.0, s.y)).rgb) - luma(texture(uCur, vUv - vec2(0.0, s.y)).rgb);
+    vec2 g = vec2(dx, dy);
+    best = clamp(-dt * g / (dot(g, g) + 0.004) * uBlock * 0.5, -uSearch, uSearch);
+  }
+
+  fragColor = vec4(best / (2.0 * uSearch) + 0.5, clamp(zero, 0.0, 1.0), 1.0);
+}`;
+
+/* the trace: only the styles the kept filters use */
+var FS_MOSH = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 fragColor;
+uniform sampler2D uSrc, uAcc, uMotion, uRef, uPrev;
+uniform vec2  uTexel, uResolution, uMotionSize, uAccSize;
+uniform float uSearch, uBlock, uMotionScale, uPersistence, uThreshold, uDecay, uFrozen;
+uniform float uTime, uMoshMode, uChaos, uPush, uFlicker, uSoften, uDt;
+` + COMMON + `
+vec3 warpLook(vec3 cur){
+  float asp = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = vUv * vec2(asp, 1.0);
+
+  /* the noise seed only moves in steps, and that step is the flicker */
+  float sf = floor(uTime * mix(0.8, 26.0, uFlicker));
+
+  vec2 w1 = vec2(fbm(p * 2.5 + sf * 1.7 + uTime * 0.15),
+                 fbm(p * 2.5 + 5.2 - sf * 1.3 - uTime * 0.12)) - 0.5;
+  vec2 w2 = vec2(fbm(p * 4.0 + w1 * 3.0 + sf),
+                 fbm(p * 4.0 + w1 * 3.0 + 9.1 + sf)) - 0.5;
+  vec2 jump = (hash22(vec2(sf + 7.0, sf + 9.0)) - 0.5) * uFlicker * 0.02;
+  vec2 off  = (w1 * 0.6 + w2 * 0.4) * uMotionScale * 0.05 + jump;
+
+  /* a soft read: this blur is the whole of the mushy end of the look */
+  float r = uSoften * 0.02 + 0.0015;
+  vec2 su = clamp(vUv + off, 0.0, 1.0);
+  vec3 cam = texture(uSrc, su).rgb * 0.4
+           + texture(uSrc, clamp(su + vec2(r, 0.0), 0.0, 1.0)).rgb * 0.15
+           + texture(uSrc, clamp(su - vec2(r, 0.0), 0.0, 1.0)).rgb * 0.15
+           + texture(uSrc, clamp(su + vec2(0.0, r), 0.0, 1.0)).rgb * 0.15
+           + texture(uSrc, clamp(su - vec2(0.0, r), 0.0, 1.0)).rgb * 0.15;
+
+  /* Freeze still means freeze here: hold the reference and let the noise drag it */
+  cam = mix(cam, texture(uRef, su).rgb, uFrozen);
+
+  /* per-seed colour jitter: the frame-to-frame instability of the real thing */
+  vec3 jit = vec3(hash11(sf), hash11(sf + 1.3), hash11(sf + 2.7)) - 0.5;
+  cam = cam * (1.0 + jit * uFlicker * 0.55) + (hash11(sf + 4.0) - 0.5) * uFlicker * 0.14;
+
+  /* hallucination: ridged noise finds seams and paints invented colour into them */
+  float l = luma(cam);
+  float rid = 1.0 - abs(fbm(p * 9.0 + w2 * 4.0 + sf * 0.5) * 2.0 - 1.0);
+  rid = pow(rid, 6.0);
+  vec3 pal = 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + sf * 0.13 + l * 1.5));
+  cam = mix(cam, pal, clamp(rid * uChaos * 0.7, 0.0, 1.0));
+
+  /* trails crawl outward, because the feedback is read from a drifting zoom */
+  float a = 0.006 * uPush * sin(uTime * 0.3 + 1.0);
+  vec2 q = vUv - 0.5;
+  q = mat2(cos(a), -sin(a), sin(a), cos(a)) * q;
+  q *= 1.0 - 0.014 * uPush;
+  vec3 prev = texture(uAcc, clamp(q + 0.5 + off * 0.5, 0.0, 1.0)).rgb;
+
+  return clamp(mix(cam, prev, uPersistence * 0.93), 0.0, 1.0);
+}
+void main(){
+  vec3 cur = texture(uSrc, vUv).rgb;
+  float md = uMoshMode;
+  if (md < -0.5){ fragColor = vec4(cur, 1.0); return; }
+
+  /* light paint: brighter than live stays and fades slowly */
+  if (md > 8.5 && md < 9.5){
+    vec3 prev = texture(uAcc, vUv).rgb * mix(mix(0.90, 0.995, uPersistence), 1.0, uFrozen);
+    fragColor = vec4(mix(cur, prev, step(luma(cur) + 0.02, luma(prev))), 1.0); return;
+  }
+  if (md > 18.5 && md < 19.5){
+    vec3 c = mix(cur, texture(uRef, vUv).rgb, uFrozen);
+    vec2 px = vUv * uResolution;
+    float B = max(uBlock, 4.0);
+    vec2 ms = uMotionSize;
+    vec2 cell = floor(px / B);
+    vec4 mc = texture(uMotion, (clamp(cell, vec2(0.0), ms - 1.0) + 0.5) / ms);
+    float intra = step(max(uThreshold, 0.02) * 2.0, mc.b);
+    vec2 f = px - cell * B;
+    float edge = step(min(min(f.x, f.y), min(B - f.x, B - f.y)), 0.75);
+    c = mix(c, vec3(1.0, 0.18, 0.12), intra * (0.18 + 0.5 * edge));
+    c = mix(c, c * 0.6, edge * 0.35);
+    float ink = 0.0;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++){
+      vec2 n = cell + vec2(float(i), float(j));
+      vec4 mn = texture(uMotion, (clamp(n, vec2(0.0), ms - 1.0) + 0.5) / ms);
+      vec2 v = -(mn.rg - 0.5) * 2.0 * uSearch * uMotionScale;   // where the block went, px
+      float lv = length(v);
+      if (lv < 0.75 || mn.b < 0.012) continue;   // skipped block: nothing to draw
+      vec2 a = (n + 0.5) * B, b = a + v;
+      vec2 pa = px - a, ba = b - a;
+      float dl = length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
+      /* arrowhead: two short barbs folded back from the tip */
+      vec2 u = ba / lv, w = vec2(-u.y, u.x);
+      float hb = min(4.0, lv * 0.5);
+      vec2 h1 = -u * hb + w * hb * 0.6, h2 = -u * hb - w * hb * 0.6, pb = px - b;
+      float d1 = length(pb - h1 * clamp(dot(pb, h1) / dot(h1, h1), 0.0, 1.0));
+      float d2 = length(pb - h2 * clamp(dot(pb, h2) / dot(h2, h2), 0.0, 1.0));
+      ink = max(ink, 1.0 - smoothstep(0.5, 1.4, min(dl, min(d1, d2))));
+    }
+    c = mix(c, vec3(0.78, 1.0, 0.24), ink);
+    fragColor = vec4(c, 1.0); return;
+  }
+  if (md > 24.5 && md < 25.5){
+    vec4 prev = texture(uAcc, vUv);
+    float dim = 0.36;
+    vec3 base = mix(cur, texture(uRef, vUv).rgb, uFrozen) * dim;
+    vec3 pbase = mix(texture(uPrev, vUv).rgb, texture(uRef, vUv).rgb, uFrozen) * dim;
+    float ia = 1.0 - prev.a;
+    vec3 ink = ia > 0.04 ? clamp((prev.rgb - pbase * (1.0 - ia)) / ia, 0.0, 1.0) : vec3(0.0);
+    ia = ia > 0.04 ? ia * mix(1.0, pow(mix(0.95, 0.995, uPersistence), uDt * 60.0), 1.0 - uFrozen) : 0.0;
+    /* edges are looked for around the pixel too, so lines come out a few
+       pixels thick and read at phone size */
+    float e = 0.0, mo = 0.0;
+    for (int k = 0; k < 5; k++){
+      vec2 o = k == 0 ? vec2(0.0) : (k == 1 ? vec2(2.0, 0.0) : (k == 2 ? vec2(-2.0, 0.0) : (k == 3 ? vec2(0.0, 2.0) : vec2(0.0, -2.0))));
+      vec2 q = vUv + o * uTexel;
+      vec2 tx = uTexel * 1.5;
+      float gx = luma(texture(uSrc, q + vec2(tx.x, 0.0)).rgb) - luma(texture(uSrc, q - vec2(tx.x, 0.0)).rgb);
+      float gy = luma(texture(uSrc, q + vec2(0.0, tx.y)).rgb) - luma(texture(uSrc, q - vec2(0.0, tx.y)).rgb);
+      e = max(e, abs(gx) + abs(gy));
+      mo = max(mo, texture(uMotion, q).b);
+    }
+    if (uFrozen < 0.5 && e > mix(0.3, 0.07, uChaos) && mo > 0.025){
+      ink = 0.55 + 0.55 * cos(6.2831853 * (uTime * 0.08 + vec3(0.0, 0.33, 0.67)));
+      ia = 1.0;
+    }
+    /* a soft glow around fresh ink */
+    ink = clamp(ink * 1.15, 0.0, 1.0);
+    fragColor = vec4(mix(base, ink, ia), 1.0 - ia); return;
+  }
+  if (md > 27.5 && md < 28.5){
+    vec3 prev = texture(uAcc, vUv).rgb;
+    if (uFrozen > 0.5){ fragColor = vec4(prev, 1.0); return; }
+    float per = mix(18.0, 4.0, uPush * 0.5 + 0.5);
+    float B = floor(mix(2.0, max(uBlock, 4.0) + 0.99, 0.5 - 0.5 * cos(6.2831853 * uTime / per)));
+    vec2 c0 = floor(vUv * uResolution / B) * B;
+    vec3 avg = (texture(uSrc, (c0 + B * vec2(0.25, 0.25)) / uResolution).rgb
+              + texture(uSrc, (c0 + B * vec2(0.75, 0.25)) / uResolution).rgb
+              + texture(uSrc, (c0 + B * vec2(0.25, 0.75)) / uResolution).rgb
+              + texture(uSrc, (c0 + B * vec2(0.75, 0.75)) / uResolution).rgb) * 0.25;
+    vec3 pb = texture(uAcc, (c0 + 0.5 * B) / uResolution).rgb;
+    bool fresh = dot(abs(avg - pb), vec3(0.3333)) > mix(0.02, 0.12, uChaos) || B < 3.5 || dot(prev, vec3(1.0)) < 0.004;
+    fragColor = vec4(fresh ? avg : prev, 1.0); return;
+  }
+  /* drip and long exposure keep time in the buffer; Freeze holds them */
+  if (md > 13.5){
+    vec3 prev = texture(uAcc, vUv).rgb;
+    if (uFrozen > 0.5){ fragColor = vec4(prev, 1.0); return; }
+    if (md < 14.5){
+      vec3 above = texture(uAcc, vUv + vec2(0.0, 1.5 * (1.0 + uMotionScale) / uAccSize.y)).rgb * mix(0.95, 0.995, uPersistence);
+      fragColor = vec4(mix(cur, above, step(0.3, luma(above)) * step(luma(cur) + 0.03, luma(above))), 1.0); return;
+    }
+    if (dot(prev, vec3(1.0)) < 0.004) prev = cur;
+    fragColor = vec4(mix(prev, cur, mix(0.2, 0.01, uPersistence)), 1.0); return;
+  }
+  if (md > 7.5){ fragColor = vec4(warpLook(cur), 1.0); return; }
+
+  /* classic trace (0) and sideways only (4): blocks dragged by measured motion */
+  vec4 m = texture(uMotion, vUv);
+  vec2 mv = (m.rg - 0.5) * 2.0 * uSearch;
+  if (md > 3.5) mv.y = 0.0;
+  mv.x += uPush * uSearch * 3.0;
+  vec3 fed  = texture(uAcc, clamp(vUv + mv * uTexel * uMotionScale, 0.0, 1.0)).rgb;
+  vec3 live = mix(cur, texture(uRef, vUv).rgb, uFrozen);
+  float upd = step(uThreshold, m.b) * (1.0 - uFrozen);
+  vec3 c = mix(fed, live, upd * (1.0 - uPersistence));
+  fragColor = vec4(clamp(mix(c, live, uDecay), 0.0, 1.0), 1.0);
+}`;
+
+var FS_POST = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 fragColor;
+uniform sampler2D uTex;
+uniform sampler2D uAtlas;
+uniform vec2  uResolution;
+uniform float uTime;
+uniform float uBurst, uBurstTear;
+uniform float uShiftOn, uShiftAmount, uShiftAngle;
+uniform float uDispOn, uDispIntensity, uDispSize, uDispSpeed;
+uniform float uScanOn, uScanDensity, uScanOpacity;
+uniform float uNoiseOn, uNoiseAmount;
+uniform float uPostOn, uPostLevels;
+uniform float uAsciiOn, uCell, uCharCount, uAsciiMode;
+uniform float uVigOn, uVigAmount;
+uniform float uColorOn, uSat, uHue;
+uniform float uNegOn, uNegAmount;
+uniform float uThermOn, uThermAmount;
+uniform float uCellsOn, uCellsAmount, uCellsSize;
+` + COMMON + `
+/* Bayer 4x4, built analytically so no array indexing is needed */
+float bayer2(vec2 a){ a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
+float bayer4(vec2 a){ return bayer2(a * 0.5) * 0.25 + bayer2(a); }
+
+/* Lit cells that cling to contours: a fixed six-colour set, so the result
+   reads as a signal fault rather than as a rainbow gradient. */
+vec3 cellPal(float i){
+  i = mod(floor(i), 6.0);
+  if (i < 0.5) return vec3(0.48, 0.36, 1.00);
+  if (i < 1.5) return vec3(0.25, 0.94, 0.88);
+  if (i < 2.5) return vec3(1.00, 0.89, 0.23);
+  if (i < 3.5) return vec3(1.00, 0.25, 0.69);
+  if (i < 4.5) return vec3(1.00, 0.18, 0.20);
+  return vec3(0.30, 0.95, 0.40);
+}
+
+vec2 blockDisplace(vec2 uv){
+  float rows = max(3.0, uResolution.y / max(uDispSize, 2.0));
+  float t = floor(uTime * (uDispSpeed * 24.0 + 1.0));
+  float band = floor(uv.y * rows);
+  float tall = floor(band * (0.35 + 0.65 * hash12(vec2(floor(band * 0.25), t))));
+  float r  = hash12(vec2(tall, t));
+  float r2 = hash12(vec2(tall * 1.73 + 9.0, t * 0.61 + 3.0));
+  float tear = step(0.70 - uBurst * 0.4, r2);
+  uv.x += (r - 0.5) * uDispIntensity * (1.0 + uBurst * 2.0) * tear;
+  return uv;
+}
+
+vec3 rotateHue(vec3 c, float h){
+  const vec3 k = vec3(0.57735);
+  float ca = cos(h);
+  return c * ca + cross(k, c) * sin(h) + k * dot(k, c) * (1.0 - ca);
+}
+
+/* heat-camera ramp: cold is near black and indigo, warm runs through magenta,
+   red and orange to a pale hot yellow. Brightness is stretched first, so a
+   dim room still uses the whole ramp. */
+vec3 thermal(float l){
+  float h = smoothstep(0.04, 0.85, l);
+  vec3 c = mix(vec3(0.00, 0.00, 0.04), vec3(0.12, 0.00, 0.40), smoothstep(0.00, 0.18, h));
+  c = mix(c, vec3(0.62, 0.05, 0.45), smoothstep(0.18, 0.38, h));
+  c = mix(c, vec3(0.95, 0.25, 0.12), smoothstep(0.38, 0.58, h));
+  c = mix(c, vec3(1.00, 0.70, 0.05), smoothstep(0.58, 0.78, h));
+  return mix(c, vec3(1.00, 1.00, 0.80), smoothstep(0.78, 1.00, h));
+}
+
+vec3 sampleShift(vec2 uv){
+  float s = (uShiftOn > 0.5 ? uShiftAmount * 0.04 * (1.0 + uBurst * 3.0) : 0.0) + uBurstTear * 0.012;
+  if (s <= 0.0) return texture(uTex, uv).rgb;
+  vec2 d = vec2(cos(uShiftAngle), sin(uShiftAngle)) * s;
+  return vec3(texture(uTex, uv + d).r, texture(uTex, uv).g, texture(uTex, uv - d).b);
+}
+
+vec3 shade(vec2 uv){
+  vec3 c = sampleShift(uv);
+  if (uColorOn > 0.5){
+    c = rotateHue(c, uHue);
+    c = mix(vec3(luma(c)), c, uSat);
+  }
+  if (uNegOn > 0.5)   c = mix(c, 1.0 - c, uNegAmount);
+  if (uThermOn > 0.5) c = mix(c, thermal(luma(c)), uThermAmount);
+  if (uScanOn > 0.5){
+    float s = 0.5 + 0.5 * sin(uv.y * uScanDensity * 6.2831853);
+    c *= 1.0 - uScanOpacity * s;
+  }
+  if (uNoiseOn > 0.5){
+    float n = hash12(uv * uResolution + vec2(fract(uTime) * 443.0, fract(uTime * 1.7) * 331.0));
+    c += (n - 0.5) * uNoiseAmount * (1.0 + uBurst * 2.0);
+  }
+  if (uPostOn > 0.5){
+    vec2 px = floor(uv * uResolution);
+    float b = bayer4(px) + 1.0 / 32.0;
+    float lv = max(2.0, uPostLevels);
+    c = floor(clamp(c, 0.0, 1.0) * (lv - 1.0) + b) / (lv - 1.0);
+  }
+  return c;
+}
+
+/* Burst for the styles that keep running through it (Flicker, Mush, Drip,
+   Long exposure): tear the view, not the picture underneath, so the look
+   carries on under the breakage and nothing is left behind when it ends */
+vec2 burstTear(vec2 uv){
+  vec2 cell = floor(uv * uResolution / 16.0) + floor(uTime * 18.0) * 7.13;
+  vec2 rb = hash22(cell);
+  vec2 o = (rb - 0.5) * vec2(0.16, 0.05) * step(1.0 - 0.65 * uBurstTear, hash12(cell + 3.3));
+  o.x += (hash11(floor(uv.y * uResolution.y / 9.0) + floor(uTime * 11.0)) - 0.5) * 0.12;
+  return o * uBurstTear;
+}
+
+void main(){
+  vec2 uv = vUv;
+  if (uBurstTear > 0.001) uv = clamp(uv + burstTear(uv), 0.0, 1.0);
+  if (uDispOn > 0.5) uv = blockDisplace(uv);
+  vec3 col;
+
+  if (uAsciiOn > 0.5){
+    vec2 cells = max(vec2(4.0), floor(uResolution / max(uCell, 4.0)));
+    vec2 inv = 1.0 / cells;
+    vec2 id = floor(uv * cells);
+    vec2 f  = fract(uv * cells);
+    vec2 ctr = (id + 0.5) * inv;
+    vec3 avg = shade(ctr + inv * vec2(-0.25, -0.25))
+             + shade(ctr + inv * vec2( 0.25, -0.25))
+             + shade(ctr + inv * vec2(-0.25,  0.25))
+             + shade(ctr + inv * vec2( 0.25,  0.25));
+    avg *= 0.25;
+    /* lifted shadows, so dark parts of the picture still get characters */
+    float lum = pow(clamp(luma(avg), 0.0, 0.9999), 0.75);
+    float idx = floor(lum * uCharCount);
+    vec2 auv = vec2((idx + clamp(f.x, 0.04, 0.96)) / uCharCount, clamp(f.y, 0.04, 0.96));
+    float g = texture(uAtlas, auv).r;
+    vec3 ink;
+    if      (uAsciiMode < 0.5) ink = vec3(1.0);
+    else if (uAsciiMode < 1.5) ink = avg / max(max(avg.r, max(avg.g, avg.b)), 0.08);   // full-strength source colour
+    else if (uAsciiMode < 2.5) ink = vec3(0.10, 1.00, 0.42);
+    else                       ink = vec3(1.00, 0.62, 0.12);
+    /* each cell is faintly filled with its own colour, so the picture still
+       reads as a mosaic behind the characters; the characters sit bright on top */
+    col = mix(ink * (0.06 + lum * 0.34), ink * (0.5 + 0.7 * lum), g);
+  } else {
+    col = shade(uv);
+  }
+
+  if (uCellsOn > 0.5){
+    vec2 px = vUv * uResolution;
+    vec2 cs = vec2(2.7, 1.0) * max(uCellsSize, 2.0);
+    vec2 cell = floor(px / cs);
+    vec2 cc = (cell + 0.5) * cs / uResolution;
+    float lc = luma(texture(uTex, cc).rgb);
+
+    /* only where the picture has an edge, and only inside a drifting region */
+    vec2 e2 = max(uCellsSize, 2.0) * 0.5 / uResolution;
+    float e = abs(luma(texture(uTex, cc + vec2(e2.x, 0.0)).rgb) - luma(texture(uTex, cc - vec2(e2.x, 0.0)).rgb))
+            + abs(luma(texture(uTex, cc + vec2(0.0, e2.y)).rgb) - luma(texture(uTex, cc - vec2(0.0, e2.y)).rgb));
+    float region = smoothstep(0.5, 0.75, vnoise(cc * vec2(1.8, 2.4) + vec2(uTime * 0.13, uTime * 0.21)));
+    float stripe = fract(lc * 6.0 - uTime * 0.6);
+    float band = smoothstep(0.0, 0.05, stripe) * (1.0 - smoothstep(0.26, 0.32, stripe));
+
+    float amt = uCellsAmount * (1.0 + uBurst);
+    float prob = region * (band * 0.95 + smoothstep(0.12, 0.35, e) * 0.3) * amt;
+    float lit = step(1.0 - prob, hash12(cell + floor(uTime * 12.0) * vec2(3.1, 7.7)));
+    float inside = step(fract(px.y / cs.y), 0.66) * step(fract(px.x / cs.x), 0.85);
+
+    col *= 1.0 - region * band * 0.6 * amt;
+    col = mix(col, cellPal(lc * 4.0 + hash12(cell) * 2.0 + floor(uTime * 2.0)) * (0.75 + 0.45 * lc),
+              lit * inside);
+  }
+
+  if (uVigOn > 0.5){
+    vec2 p = (vUv - 0.5) * vec2(uResolution.x / max(uResolution.y, 1.0), 1.0);
+    float v = smoothstep(1.05, 0.28, length(p));
+    col *= mix(1.0, v, uVigAmount);
+  }
+  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`;
+
+/* ---------- GL plumbing ---------- */
+function compile(type, src){
+  var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(fs){
+  var p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, VERT));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.bindAttribLocation(p, 0, 'aPos');
+  gl.linkProgram(p);
+  var u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for(var i = 0; i < n; i++){ var nm = gl.getActiveUniform(p, i).name; u[nm] = gl.getUniformLocation(p, nm); }
+  return { p:p, u:u };
+}
+function texture(w, h){
+  var t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  if(w) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+function target(w, h){
+  var t = texture(w, h), f = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  return { tex:t, fbo:f, w:w, h:h, isTex:true };
+}
+function free(t){ if(t){ gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fbo); } }
+function draw(prog, into, vals){
+  gl.bindFramebuffer(gl.FRAMEBUFFER, into ? into.fbo : null);
+  gl.viewport(0, 0, into ? into.w : canvas.width, into ? into.h : canvas.height);
+  gl.useProgram(prog.p);
+  var unit = 0;
+  for(var k in vals){
+    var loc = prog.u[k], v = vals[k]; if(loc == null) continue;
+    if(v && v.isTex){ gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, v.tex); gl.uniform1i(loc, unit++); }
+    else if(v && v.length === 2) gl.uniform2f(loc, v[0], v[1]);
+    else gl.uniform1f(loc, +v);
+  }
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 2, 0, 0, 2]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+var pSource = program(FS_SOURCE), pCopy = program(FS_COPY), pMotion = program(FS_MOTION),
+    pMosh = program(FS_MOSH), pPost = program(FS_POST);
+
+/* ASCII glyphs, drawn once */
+var GLYPHS = ' .:-=+*#%@';
+var atlas = (function(){
+  var c = document.createElement('canvas'), x = c.getContext('2d'), s = 48;
+  c.width = s * GLYPHS.length; c.height = s;
+  x.fillStyle = '#000'; x.fillRect(0, 0, c.width, s);
+  x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = Math.floor(s * .86) + 'px ui-monospace, Menlo, monospace';
+  for(var i = 0; i < GLYPHS.length; i++) x.fillText(GLYPHS[i], i * s + s / 2, s / 2 + s * .04);
+  var t = texture();
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  return { tex:t, isTex:true };
+})();
+var videoTex = { tex: texture(), isTex:true };
+
+/* ---------- buffers ---------- */
+var T = {}, RW = 0, RH = 0, MAXD = MOBILE ? 720 : 1080, flip = 0, seed = true;
+function size(){
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  var k = Math.min(1, MAXD / Math.max(w, h)); w = Math.max(2, Math.round(w * k)); h = Math.max(2, Math.round(h * k));
+  if(w === RW && h === RH && T.motion && T.motion.blk === (F.block || 16)) return;
+  RW = canvas.width = w; RH = canvas.height = h;
+  ['src', 'prev', 'ref', 'a', 'b', 'motion'].forEach(function(n){ free(T[n]); });
+  ['src', 'prev', 'ref', 'a', 'b'].forEach(function(n){ T[n] = target(w, h); });
+  var bs = F.block || 16;
+  T.motion = target(Math.ceil(w / bs), Math.ceil(h / bs)); T.motion.blk = bs;
+  reset();
+}
+function reset(){
+  ['prev', 'ref', 'a', 'b'].forEach(function(n){
+    gl.bindFramebuffer(gl.FRAMEBUFFER, T[n].fbo); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  });
+  seed = true;
+}
+
+/* ---------- source: camera or a video file ---------- */
+var video = document.getElementById('vid'), stream = null, facing = 'environment', mode = 'none', fileUrl = null;
+function stop(){
+  if(stream){ stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
+  if(fileUrl){ URL.revokeObjectURL(fileUrl); fileUrl = null; }
+}
+function camera(){
+  stop();
+  var v = { facingMode:{ ideal:facing }, width:{ ideal:1280 }, height:{ ideal:720 } };
+  /* sound for clips if the mic is allowed; the picture either way */
+  navigator.mediaDevices.getUserMedia({ video:v, audio:true })
+    .catch(function(){ return navigator.mediaDevices.getUserMedia({ video:v }); })
+    .then(function(s){
+      stream = s; video.srcObject = s; video.muted = true; video.play().catch(function(){});
+      mode = 'cam'; msg.hidden = true; reset();
+    }).catch(function(){
+      mode = 'none'; msg.hidden = false;
+      msg.textContent = 'No camera here. Open a video with the button on the left, or allow the camera and tap the button on the right.';
+    });
+}
+function openFile(f){
+  stop();
+  fileUrl = URL.createObjectURL(f);
+  video.srcObject = null; video.src = fileUrl; video.muted = true; video.loop = true; video.play().catch(function(){});
+  mode = 'file'; msg.hidden = true; reset();
+}
+document.getElementById('btnCam').onclick = function(){
+  if(mode === 'cam') facing = facing === 'user' ? 'environment' : 'user';
+  camera();
+};
+document.getElementById('btnFile').onclick = function(){ document.getElementById('file').click(); };
+document.getElementById('file').onchange = function(e){ if(e.target.files[0]) openFile(e.target.files[0]); };
+
+/* ---------- filters row ---------- */
+var strip = document.getElementById('strip');
+FILTERS.forEach(function(f, i){
+  var b = document.createElement('button');
+  b.textContent = f[0];
+  b.setAttribute('aria-pressed', String(i === 1));
+  b.onclick = function(){
+    F = f[1];
+    Array.prototype.forEach.call(strip.children, function(c){ c.setAttribute('aria-pressed', String(c === b)); });
+    RW = 0; size();
+  };
+  strip.appendChild(b);
+});
+
+/* ---------- freeze: tap the picture ---------- */
+var frozen = false, frozenDot = document.getElementById('frozen');
+canvas.onclick = function(){ frozen = !frozen; frozenDot.hidden = !frozen; if(frozen) seed = true; };
+
+/* ---------- capture: tap for a photo, hold for a clip ---------- */
+var shutter = document.getElementById('shutter'), out = document.getElementById('out');
+var holdTimer = 0, rec = null, chunks = [], snap = false, outUrl = null;
+function offer(blob, name){
+  if(outUrl) URL.revokeObjectURL(outUrl);
+  outUrl = URL.createObjectURL(blob);
+  out.innerHTML = '';
+  var file = null; try { file = new File([blob], name, { type: blob.type }); } catch(e){}
+  if(file && navigator.canShare && navigator.canShare({ files:[file] })){
+    var s = document.createElement('button'); s.textContent = 'Save';
+    s.onclick = function(){ navigator.share({ files:[file] }).catch(function(){}); };
+    out.appendChild(s);
+  } else {
+    var a = document.createElement('a'); a.href = outUrl; a.download = name; a.textContent = 'Save';
+    out.appendChild(a);
+  }
+  var x = document.createElement('button'); x.textContent = '×'; x.setAttribute('aria-label', 'Close');
+  x.onclick = function(){ out.hidden = true; };
+  out.appendChild(x); out.hidden = false;
+}
+function startRec(){
+  if(!window.MediaRecorder) return;
+  var s = canvas.captureStream(30);
+  if(stream) stream.getAudioTracks().forEach(function(t){ s.addTrack(t); });
+  var type = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'].filter(function(t){ return MediaRecorder.isTypeSupported(t); })[0];
+  try { rec = new MediaRecorder(s, type ? { mimeType:type, videoBitsPerSecond:8e6 } : {}); } catch(e){ rec = null; return; }
+  chunks = [];
+  rec.ondataavailable = function(e){ if(e.data.size) chunks.push(e.data); };
+  rec.onstop = function(){
+    var t = (rec.mimeType || 'video/mp4').split(';')[0];
+    offer(new Blob(chunks, { type:t }), 'eltrace-' + Date.now() + (t.indexOf('mp4') >= 0 ? '.mp4' : '.webm'));
+    rec = null; shutter.classList.remove('rec');
+  };
+  rec.start(500); shutter.classList.add('rec');
+}
+shutter.onpointerdown = function(){ holdTimer = setTimeout(function(){ holdTimer = 0; startRec(); }, 350); };
+shutter.onpointerup = shutter.onpointercancel = shutter.onpointerleave = function(e){
+  if(holdTimer){ clearTimeout(holdTimer); holdTimer = 0; if(e.type === 'pointerup') snap = true; }
+  else if(rec && rec.state === 'recording') rec.stop();
+};
+
+/* ---------- frame ---------- */
+var t0 = performance.now(), tLast = 0, lastTime = -1, shrink = null;
+function frame(){
+  requestAnimationFrame(frame);
+  size();
+  var t = (performance.now() - t0) / 1000;
+  var ready = mode !== 'none' && video.readyState >= 2 && video.videoWidth > 0;
+  /* a playing file is processed only on a new frame; the camera always */
+  if(mode === 'file' && ready && !video.paused && video.currentTime === lastTime && !seed){ post(t); return; }
+  lastTime = video.currentTime;
+  var dt = Math.min(0.25, Math.max(0.001, t - tLast)); tLast = t;
+
+  if(ready){
+    var up = video, vw = video.videoWidth, vh = video.videoHeight;
+    if(mode === 'file' && Math.max(vw, vh) > 1280){   // big gallery videos: send camera-sized frames
+      var k = 1280 / Math.max(vw, vh);
+      shrink = shrink || document.createElement('canvas');
+      shrink.width = Math.round(vw * k); shrink.height = Math.round(vh * k);
+      shrink.getContext('2d').drawImage(video, 0, 0, shrink.width, shrink.height); up = shrink;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, videoTex.tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, up); } catch(e){}
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  }
+  if(ready || mode === 'none'){
+    draw(pSource, T.src, { uTex:videoTex, uLive: ready ? 1 : 0,
+      uMirror: mode === 'cam' && facing === 'user' ? 1 : 0,
+      uSrcAspect: ready ? video.videoWidth / video.videoHeight : 1, uDstAspect: RW / RH });
+  }
+  if(seed){
+    draw(pCopy, T.ref, { uTex:T.src });
+    if(F.mode < 9){ draw(pCopy, T.a, { uTex:T.src }); draw(pCopy, T.b, { uTex:T.src }); }
+    seed = false;
+  }
+  draw(pMotion, T.motion, { uCur:T.src, uPrev:T.prev, uTexel:[1 / RW, 1 / RH], uBlock:T.motion.blk, uSearch:8, uMode: MOBILE ? 1 : 0 });
+  var from = flip ? T.b : T.a, into = flip ? T.a : T.b; flip ^= 1;
+  draw(pMosh, into, {
+    uSrc:T.src, uAcc:from, uMotion:T.motion, uRef:T.ref, uPrev:T.prev,
+    uTexel:[1 / RW, 1 / RH], uResolution:[RW, RH], uMotionSize:[T.motion.w, T.motion.h], uAccSize:[RW, RH],
+    uSearch:8, uBlock:F.block || 16, uMotionScale:F.motionScale || 1, uPersistence:F.persistence || 0,
+    uThreshold:F.threshold || .05, uDecay:F.decay || .015, uFrozen: frozen ? 1 : 0, uTime:t, uMoshMode:F.mode,
+    uChaos:F.chaos || 0, uPush:F.push || 0, uFlicker:F.flicker || 0, uSoften:F.soften || 0, uDt:dt
+  });
+  T.shown = into;
+  post(t);
+  draw(pCopy, T.prev, { uTex:T.src });
+}
+function post(t){
+  if(!T.shown) return;
+  draw(pPost, null, {
+    uTex:T.shown, uAtlas:atlas, uResolution:[RW, RH], uTime:t, uBurst:0, uBurstTear:0,
+    uShiftOn: F.shift ? 1 : 0, uShiftAmount:F.shift || 0, uShiftAngle:0,
+    uDispOn: F.disp ? 1 : 0, uDispIntensity:F.disp || 0, uDispSize:26, uDispSpeed:.25,
+    uScanOn: F.scan ? 1 : 0, uScanDensity:320, uScanOpacity:F.scan || 0,
+    uNoiseOn: F.noise ? 1 : 0, uNoiseAmount:F.noise || 0,
+    uPostOn: F.levels ? 1 : 0, uPostLevels:F.levels || 5,
+    uAsciiOn: F.ascii ? 1 : 0, uCell:F.ascii || 16, uCharCount:GLYPHS.length, uAsciiMode:1,
+    uVigOn: F.vig ? 1 : 0, uVigAmount:F.vig || 0,
+    uColorOn: F.sat ? 1 : 0, uSat:F.sat || 1, uHue:0,
+    uNegOn: F.neg ? 1 : 0, uNegAmount:F.neg || 0,
+    uThermOn: F.therm ? 1 : 0, uThermAmount:F.therm || 0,
+    uCellsOn: F.cells ? 1 : 0, uCellsAmount:F.cells || 0, uCellsSize:7
+  });
+  if(snap){   /* the drawing buffer is gone after this frame, so read it now */
+    snap = false;
+    var w = canvas.width, h = canvas.height, px = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    var c = document.createElement('canvas'); c.width = w; c.height = h;
+    var cx = c.getContext('2d'), img = cx.createImageData(w, h);
+    for(var y = 0; y < h; y++) img.data.set(px.subarray(y * w * 4, (y + 1) * w * 4), (h - 1 - y) * w * 4);
+    cx.putImageData(img, 0, 0);
+    c.toBlob(function(b){ if(b) offer(b, 'eltrace-' + Date.now() + '.png'); }, 'image/png');
+  }
+}
+
+camera();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
