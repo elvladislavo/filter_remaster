@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "eltrace",
+    "slug": "eltrace",
+    "scheme": "eltrace",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0A0A0B",
+    "splash": { "backgroundColor": "#0A0A0B", "image": "./assets/splash-icon.png", "resizeMode": "contain" },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.eltrace",
+      "infoPlist": {
+        "NSCameraUsageDescription": "eltrace traces live camera motion. The picture never leaves this device.",
+        "NSPhotoLibraryUsageDescription": "Open a video file to put the filters on.",
+        "NSPhotoLibraryAddUsageDescription": "Save the stills you take with eltrace."
+      }
+    },
+    "android": {
+      "package": "app.eltrace",
+      "permissions": ["android.permission.CAMERA"],
+      "adaptiveIcon": {
+        "backgroundColor": "#0A0A0B",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-sharing",
+      "expo-localization",
+      ["expo-image-picker", { "photosPermission": "Open a video file to put the filters on.", "microphonePermission": false }],
+      ["expo-media-library", { "savePhotosPermission": "Save the stills you take with eltrace.", "isAccessMediaLocationEnabled": false }]
+    ]
+  }
+}
