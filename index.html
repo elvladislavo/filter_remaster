@@ -5,51 +5,54 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="eltrace">
-<meta name="theme-color" content="#14120F">
+<meta name="theme-color" content="#121318">
 <title>eltrace — real-time video decay</title>
 <style>
 /* ----------------------------------------------------------------
-   Palette: Japanese modern. Sumi ink, kinari paper, shu vermilion, kin gold.
+   Palette: 1920s-30s commercial print. Flat inks on cream stock, the way
+   moderne advertising was printed: black, vermilion, teal, mustard, navy.
    One place to change any colour.
-   red (shu)  = capture and interruption (record, freeze, the brand itself)
-   lime (kin) = anything that is on (live, selected, pressed, focused)
-   Those two never mean the same thing, so they never compete.
+   red     = capture and interruption (record, freeze, the brand itself)
+   lime    = mustard here: anything that is on (live, selected, pressed)
+   teal/navy are only ever decoration, never state.
    ---------------------------------------------------------------- */
 :root{
-  --ink:#14120F;          /* sumi */
-  --bone:#ECE4D3;         /* kinari, unbleached paper */
-  --muted:#A39985;        /* nezumi, warm grey */
-  --red:#D93A1F;          /* shu, vermilion */
-  --red-bright:#E8532F;
-  --red-deep:#A82A15;
-  --lime:#CFA859;         /* kin, muted gold: the 'on' accent */
-  --paper:#EAE2CF;        /* washi, for the light surfaces */
-  --paper-ink:#1D1A15;
-  --serif:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP","Noto Serif CJK JP","Source Han Serif",Georgia,"Times New Roman",serif;
-  --sans:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP","Noto Sans CJK JP","Yu Gothic UI","Yu Gothic","Helvetica Neue",Helvetica,Arial,sans-serif;
+  --ink:#121318;
+  --bone:#EFE6D2;         /* cream stock */
+  --muted:#A9A190;
+  --red:#D2412C;          /* vermilion */
+  --red-bright:#E2573F;
+  --red-deep:#A52F1E;
+  --lime:#E0A93B;         /* mustard: the 'on' accent */
+  --teal:#2F7F75;
+  --navy:#24324C;
+  --paper:#EFE6D2;
+  --paper-ink:#1B1A17;
+  --display:"Futura","Futura PT","Jost","URW Gothic","URW Gothic L","Century Gothic","Avenir Next","Avenir","Trebuchet MS",sans-serif;
+  --sans:"Futura","Futura PT","Jost","URW Gothic","URW Gothic L","Century Gothic","Avenir Next","Avenir","Helvetica Neue",Helvetica,Arial,sans-serif;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 
   /* layers, all built from ink and bone rather than new hues */
-  --hair:rgba(236,228,211,.12);
-  --hair-lit:rgba(236,228,211,.26);
-  --ghost:rgba(236,228,211,.35);
-  --chrome:rgba(17,15,12,.72);
-  --glass:rgba(20,18,15,.58);
-  --scrim:rgba(17,15,12,.62);
-  --surface:rgba(236,228,211,.06);
-  --surface-lit:rgba(236,228,211,.12);
-  --card:#1A1712;
-  --sheet:rgba(22,20,16,.95);
+  --hair:rgba(239,230,210,.12);
+  --hair-lit:rgba(239,230,210,.26);
+  --ghost:rgba(239,230,210,.35);
+  --chrome:rgba(14,15,20,.72);
+  --glass:rgba(18,19,24,.58);
+  --scrim:rgba(14,15,20,.62);
+  --surface:rgba(239,230,210,.06);
+  --surface-lit:rgba(239,230,210,.12);
+  --card:#191B23;
+  --sheet:rgba(20,22,30,.95);
 
   /* a tint under whichever accent is lit */
-  --red-wash:rgba(217,58,31,.15);
-  --lime-wash:rgba(207,168,89,.13);
+  --red-wash:rgba(210,65,44,.15);
+  --lime-wash:rgba(224,169,59,.13);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0;background:var(--ink);color:var(--bone);overscroll-behavior:none}
 body{
   font-family:var(--sans);
-  font-size:13px;line-height:1.4;letter-spacing:.02em;
+  font-size:13px;line-height:1.4;letter-spacing:.02em;font-variant-numeric:tabular-nums;
   font-variant-numeric:tabular-nums;
   touch-action:manipulation;
 }
@@ -63,7 +66,7 @@ body{
   position:absolute;top:0;left:0;right:0;z-index:6;
   display:flex;align-items:flex-start;gap:8px;
   padding:calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 8px calc(8px + env(safe-area-inset-left));
-  background:linear-gradient(rgba(20,18,15,.60),rgba(20,18,15,0));
+  background:linear-gradient(rgba(18,19,24,.60),rgba(18,19,24,0));
   pointer-events:none;
 }
 #hud > *{pointer-events:auto}
@@ -89,7 +92,7 @@ body{
 #recTime{
   display:flex;align-items:center;gap:7px;flex:none;
   padding:6px 11px;border:1px solid var(--red);border-radius:0;
-  background:rgba(70,18,10,.95);color:var(--bone);font-size:12px;white-space:nowrap;
+  background:rgba(80,22,14,.95);color:var(--bone);font-size:12px;white-space:nowrap;
 }
 #recTime::before{
   content:'';width:8px;height:8px;border-radius:50%;background:var(--red);
@@ -98,7 +101,7 @@ body{
 @keyframes recPulse{0%,100%{opacity:1}50%{opacity:.2}}
 #recTime[hidden]{display:none}
 #sig b{color:var(--bone);font-weight:600;letter-spacing:.02em}
-#dot{width:7px;height:7px;background:var(--lime);border-radius:50%;flex:none}
+#dot{width:8px;height:8px;background:var(--lime);border-radius:50%;flex:none;box-shadow:0 0 0 2px var(--ink),0 0 0 3px var(--lime)}
 #dot.frozen{background:var(--red)}
 
 button,select,input[type=file]::file-selector-button{
@@ -114,54 +117,66 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 button[aria-pressed=true]{border-color:var(--lime);color:var(--bone);background:var(--lime-wash)}
 .ghost{background:transparent}
 
-/* hero / start gate: washi paper, the title in ink over a vermilion sun,
-   and a seal stamped beside it. Everything on it is ink on paper. */
+/* hero / start gate: a poster. Cream stock with a halftone, concentric
+   arcs in teal from one corner, a mustard disc struck through with speed
+   lines from the other, and the wordmark built from bars and arcs, printed
+   twice a hair out of register. */
 #gate{
   position:absolute;top:0;right:0;bottom:0;left:0;z-index:20;display:flex;flex-direction:column;
   align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center;
-  overflow:auto;color:var(--paper-ink);
+  overflow:auto;overflow-x:hidden;color:var(--paper-ink);
   background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9 .06' numOctaves='3' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .28 0 0 0 0 .18 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E"),
-    radial-gradient(130% 100% at 50% 40%,rgba(255,252,244,.55),rgba(255,252,244,0) 70%),
+    radial-gradient(circle,rgba(27,26,23,.10) 1px,transparent 1.5px) 0 0/7px 7px,
     var(--paper);
 }
-/* a hairline frame, the way a print is mounted */
+#gate > *{position:relative;z-index:1}
+/* teal arcs, rising from the bottom-left corner */
 #gate::before{
-  content:'';position:fixed;pointer-events:none;
-  top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));
-  bottom:calc(10px + env(safe-area-inset-bottom));left:calc(10px + env(safe-area-inset-left));
-  border:1px solid rgba(29,26,21,.22);
+  content:'';position:fixed;z-index:0;pointer-events:none;
+  width:min(90vmin,640px);height:min(90vmin,640px);left:max(-30vmin,-210px);bottom:max(-30vmin,-210px);
+  border-radius:50%;
+  background:repeating-radial-gradient(circle,var(--teal) 0 14px,transparent 14px 26px);
+  -webkit-mask:radial-gradient(circle,#000 0 70%,transparent 70.5%);mask:radial-gradient(circle,#000 0 70%,transparent 70.5%);
+  opacity:.9;
 }
+/* mustard disc top-right, cut by navy speed lines */
+#gate::after{
+  content:'';position:fixed;z-index:0;pointer-events:none;
+  width:min(56vmin,400px);height:min(56vmin,400px);right:max(-18vmin,-130px);top:max(-14vmin,-100px);
+  border-radius:50%;
+  background:
+    repeating-linear-gradient(-22deg,transparent 0 22px,var(--navy) 22px 28px),
+    var(--lime);
+}
+/* a vermilion band struck diagonally across the page, behind everything */
+#gateBand{
+  position:fixed!important;z-index:0!important;pointer-events:none;left:-20vw;right:-20vw;top:34%;height:10px;
+  background:var(--red);transform:rotate(-11deg);opacity:.92;
+}
+#gateBand::after{content:'';position:absolute;left:0;right:0;top:16px;height:3px;background:var(--paper-ink)}
 #gate h1{
-  margin:.55em 0 .6em;font-family:var(--serif);font-size:clamp(30px,9vh,68px);font-weight:500;
-  letter-spacing:.04em;line-height:1;color:var(--paper-ink);position:relative;
+  margin:.1em 0 .1em;line-height:0;position:relative;
+  width:min(76vw,430px);
 }
-/* the sun */
-#gate h1::before{
-  content:'';position:absolute;left:50%;top:50%;width:1.75em;height:1.75em;border-radius:50%;
-  background:var(--red);transform:translate(-50%,-50%);z-index:0;
-}
-/* the seal: 残像, afterimage, set vertically in a vermilion stamp */
-#gate h1::after{
-  content:'\6B8B\50CF';position:absolute;left:calc(100% + .45em);top:-.35em;
-  writing-mode:vertical-rl;text-orientation:upright;font-size:.26em;letter-spacing:.1em;line-height:1;font-weight:700;
-  color:var(--paper);background:var(--red);padding:.45em .32em;border-radius:3px;
-  box-shadow:inset 0 0 0 .14em var(--red),inset 0 0 0 .2em rgba(234,226,207,.75);
-  transform:rotate(4deg);
-}
-#gate h1 span{position:relative;z-index:2}
-#gate p{margin:0;max-width:34ch;color:rgba(29,26,21,.72);font-size:13px;line-height:1.6}
-#langPick{position:absolute;z-index:2;top:calc(18px + env(safe-area-inset-top));right:calc(18px + env(safe-area-inset-right))}
-#langPick select{min-height:34px;padding:5px 8px;font-size:12px;background:transparent;border-color:rgba(29,26,21,.35);color:var(--paper-ink)}
-#gate button{color:var(--paper-ink);border-color:rgba(29,26,21,.35)}
+#gate h1 svg{display:block;width:100%;height:auto;overflow:visible}
+#gate h1 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#gate p{margin:0;max-width:34ch;color:rgba(27,26,23,.78);font-size:13.5px;line-height:1.55}
+#gate p.lead{background:var(--paper);padding:10px 14px;box-shadow:0 0 0 2px var(--paper-ink)}
+#langPick{position:absolute;z-index:2;top:calc(14px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right))}
+#langPick select{min-height:34px;padding:5px 8px;font-size:12px;background:var(--paper);border:2px solid var(--paper-ink);color:var(--paper-ink)}
+#gate button{color:var(--paper-ink);border:2px solid var(--paper-ink);background:var(--paper)}
 #gate button:focus-visible,#gate select:focus-visible{outline-color:var(--red)}
-#start{padding:15px 34px;font-size:15px;letter-spacing:.14em;border-color:var(--paper-ink)!important;color:var(--paper)!important;background:var(--paper-ink)}
-#start:active{background:var(--red)}
-#gate .ghost{padding:11px 20px;color:rgba(29,26,21,.75)}
-#gate .ghost:active{background:rgba(29,26,21,.08)}
+#start{
+  padding:14px 34px;font-size:15px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--paper)!important;background:var(--paper-ink)!important;box-shadow:5px 5px 0 var(--red);
+}
+#start:active{transform:translate(3px,3px);box-shadow:2px 2px 0 var(--red)}
+#gate .ghost{padding:10px 20px;font-weight:600;letter-spacing:.06em}
+#gate .ghost:active{background:var(--lime)}
 #installWrap{margin-top:4px;display:flex;flex-direction:column;align-items:center;gap:7px}
-#installWrap p{font-size:11px;color:rgba(29,26,21,.6);max-width:30ch;margin:0}
+#installWrap p{font-size:11px;color:rgba(27,26,23,.7);max-width:30ch;margin:0;background:var(--paper);padding:2px 6px}
 #installWrap a,#installWrap button{color:var(--paper-ink)}
+#gate p[style]{background:var(--paper);padding:2px 6px}
 
 /* camera bar: the shutter, flanked by the two ways in */
 #bar{
@@ -182,21 +197,21 @@ button[aria-pressed=true]{border-color:var(--lime);color:var(--bone);background:
 
 #btnRec{
   width:74px;height:74px;flex:none;padding:0;border-radius:50%;
-  background:none;border:2px solid rgba(236,228,211,.90);
+  background:none;border:2px solid rgba(239,230,210,.90);
   display:grid;place-items:center;
 }
-#btnRec:active{border-color:var(--bone);background:rgba(236,228,211,.10)}
+#btnRec:active{border-color:var(--bone);background:rgba(239,230,210,.10)}
 #recSquare{
   width:46px;height:46px;border-radius:2px;background:var(--bone);
   transition:width .18s ease,height .18s ease,border-radius .18s ease,background-color .18s ease;
 }
 /* white circle takes a picture, red circle records, red square stops: the
    conventions every camera app already taught the person */
-#btnRec.photo #recSquare{width:58px;height:58px;border-radius:50%;background:var(--bone)}
-#btnRec.video #recSquare{width:58px;height:58px;border-radius:50%;background:var(--red)}
+#btnRec.photo #recSquare{width:58px;height:58px;border-radius:50%;background:var(--bone);box-shadow:inset 0 0 0 9px var(--bone),inset 0 0 0 11px var(--ink),inset 0 0 0 18px var(--bone),inset 0 0 0 20px var(--ink)}
+#btnRec.video #recSquare{width:58px;height:58px;border-radius:50%;background:var(--red);box-shadow:inset 0 0 0 9px var(--red),inset 0 0 0 11px rgba(239,230,210,.85),inset 0 0 0 18px var(--red),inset 0 0 0 20px rgba(239,230,210,.85)}
 #btnRec[aria-pressed=true]{border-color:var(--red)}
 #btnRec[aria-pressed=true] #recSquare{
-  width:26px;height:26px;border-radius:1px;background:var(--red);
+  width:26px;height:26px;border-radius:1px;background:var(--red);box-shadow:none;
 }
 #shutterFlash{
   position:absolute;top:0;right:0;bottom:0;left:0;z-index:8;background:var(--bone);opacity:0;
@@ -220,13 +235,13 @@ button[aria-pressed=true]{border-color:var(--lime);color:var(--bone);background:
 .rbtn{
   background:var(--chrome);border:1px solid var(--hair-lit);border-radius:0;
   backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
-  width:66px;min-height:56px;padding:7px 2px;
+  width:66px;min-height:56px;border-top:3px solid var(--lime);padding:7px 2px;
   display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--bone);
 }
 .rbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 /* labels stay whole words: a word only breaks, with a hyphen, if it cannot fit at all */
-.rbtn em{font-style:normal;font-size:9.5px;letter-spacing:.04em;color:var(--muted);line-height:1.1;max-width:100%;text-align:center;overflow-wrap:break-word;hyphens:auto;-webkit-hyphens:auto}
-.rbtn[aria-pressed=true]{border-color:var(--red);background:var(--red);color:var(--paper)}
+.rbtn em{font-style:normal;font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);line-height:1.1;max-width:100%;text-align:center;overflow-wrap:break-word;hyphens:auto;-webkit-hyphens:auto}
+.rbtn[aria-pressed=true]{border-color:var(--red);border-top-color:var(--paper-ink);background:var(--red);color:var(--paper)}
 .rbtn[aria-pressed=true] em{color:var(--paper)}
 
 /* dock */
@@ -234,14 +249,14 @@ button[aria-pressed=true]{border-color:var(--lime);color:var(--bone);background:
   position:absolute;left:0;right:0;bottom:0;z-index:6;
   display:flex;flex-direction:column;
   padding-bottom:env(safe-area-inset-bottom);
-  background:linear-gradient(rgba(20,18,15,0),rgba(20,18,15,.88) 40%,var(--ink));
+  background:linear-gradient(rgba(18,19,24,0),rgba(18,19,24,.88) 40%,var(--ink));
   pointer-events:none;
 }
 #dock > *{pointer-events:auto}
 
 /* filter strip: the whole point of the app, visible without opening anything */
 #strip{
-  display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+  display:flex;gap:7px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
   -webkit-overflow-scrolling:touch;
   padding:7px calc(12px + env(safe-area-inset-right)) 7px calc(12px + env(safe-area-inset-left));
 }
@@ -250,15 +265,15 @@ button[aria-pressed=true]{border-color:var(--lime);color:var(--bone);background:
   flex:none;padding:6px 13px 6px 11px;min-height:32px;border-radius:0;
   background:var(--chrome);border:1px solid var(--hair-lit);color:var(--muted);white-space:nowrap;
 }
-#strip button[aria-pressed=true]{border-color:var(--bone);background:var(--bone);color:var(--paper-ink)}
-#strip b{font-family:var(--mono);font-weight:500;font-size:11px;margin-right:7px;color:var(--muted);
+#strip button[aria-pressed=true]{border-color:var(--lime);background:var(--lime);color:var(--paper-ink);box-shadow:3px 3px 0 var(--red)}
+#strip b{font-family:var(--display);font-weight:700;font-size:12px;margin-right:7px;color:var(--muted);
   padding-right:7px;border-right:1px solid var(--hair-lit)}
-#strip button[aria-pressed=true] b{color:var(--red);border-right-color:rgba(29,26,21,.25)}
+#strip button[aria-pressed=true] b{color:var(--paper-ink);border-right-color:rgba(27,26,23,.35)}
 #stackTog[aria-pressed=true] b{color:var(--red)}
 #stackTog{border-style:dashed}
 #stackTog b{color:var(--lime);border-right:0;padding-right:0;margin-right:5px;font-size:13px}
 #stackTog[aria-pressed=true]{border-style:solid}
-#strip em{font-style:normal}
+#strip em{font-style:normal;font-weight:500;letter-spacing:.03em}
 
 /* zoom: tap steps 1x/2x/3x, pinch or wheel on the picture for anything between */
 #zoomRow{display:flex;justify-content:center;padding:2px 0 0;pointer-events:none}   /* only the chip takes taps, never the row over the rail */
@@ -269,6 +284,7 @@ button[aria-pressed=true]{border-color:var(--lime);color:var(--bone);background:
   backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
 }
 #btnZoom.on{border-color:var(--lime);color:var(--lime)}
+#btnZoom{font-family:var(--display);font-weight:700}
 
 /* capture mode: the shutter is ambiguous without it */
 #modes{display:flex;justify-content:center;gap:3px;padding:0 10px}
@@ -277,7 +293,8 @@ button[aria-pressed=true]{border-color:var(--lime);color:var(--bone);background:
   padding:5px 15px;font-size:10.5px;letter-spacing:.24em;position:relative;
 }
 #modes button[aria-pressed=true]{color:var(--bone);background:none}
-#modes button[aria-pressed=true]::after{content:'';position:absolute;left:50%;bottom:2px;width:14px;height:2px;margin-left:-7px;background:var(--red)}
+#modes button{font-weight:600}
+#modes button[aria-pressed=true]::after{content:'';position:absolute;left:50%;bottom:1px;width:22px;height:5px;margin-left:-11px;background:linear-gradient(var(--lime) 0 2px,transparent 2px 3px,var(--red) 3px 5px)}
 
 /* range inputs */
 input[type=range]{
@@ -299,18 +316,19 @@ input[type=range]::-webkit-slider-runnable-track{background:linear-gradient(var(
   position:fixed;z-index:12;left:0;right:0;bottom:0;
   max-height:min(78vh,620px);
   background:var(--sheet);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-  border-top:2px solid var(--red);border-radius:0;
+  border-top:0;border-radius:0;
   display:flex;flex-direction:column;
   padding-bottom:env(safe-area-inset-bottom);
   box-shadow:0 -18px 40px rgba(0,0,0,.55);
 }
 #console[hidden]{display:none}
+#console::before{content:'';flex:none;height:9px;background:linear-gradient(var(--red) 0 3px,var(--ink) 3px 4px,var(--lime) 4px 6px,var(--ink) 6px 7px,var(--teal) 7px 9px)}
 #sheetHandle{
   flex:none;background:none;border:0;border-radius:0;
   padding:9px 0 5px;display:grid;place-items:center;min-height:26px;
 }
-#sheetHandle span{width:38px;height:2px;border-radius:0;background:rgba(236,228,211,.22);display:block}
-#sheetHandle:active span{background:rgba(236,228,211,.40)}
+#sheetHandle span{width:38px;height:2px;border-radius:0;background:rgba(239,230,210,.22);display:block}
+#sheetHandle:active span{background:rgba(239,230,210,.40)}
 #scrim{
   position:fixed;top:0;right:0;bottom:0;left:0;z-index:11;background:var(--scrim);
   backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);
@@ -319,40 +337,41 @@ input[type=range]::-webkit-slider-runnable-track{background:linear-gradient(var(
 #acts{display:flex;flex:none;flex-wrap:wrap;gap:6px;padding:8px;border-bottom:1px solid var(--hair)}
 #acts button{flex:1 1 28%;min-width:7.5em;line-height:1.15}
 #freeze[aria-pressed=true]{border-color:var(--red);background:var(--red-wash);color:var(--bone)}
-#sndTog[aria-pressed=true] i{background:var(--lime);box-shadow:0 0 7px rgba(207,168,89,.55),inset 0 0 0 1px var(--ink)}
-#out{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border-bottom:1px solid var(--hair);background:rgba(236,228,211,.04)}
+#sndTog[aria-pressed=true] i{background:var(--lime);box-shadow:0 0 7px rgba(224,169,59,.55),inset 0 0 0 1px var(--ink)}
+#out{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border-bottom:1px solid var(--hair);background:rgba(239,230,210,.04)}
 #toast{
   position:absolute;z-index:14;left:10px;right:10px;
   top:calc(58px + env(safe-area-inset-top));
   display:flex;flex-wrap:wrap;align-items:center;gap:8px;
-  padding:11px 12px;border:1px solid var(--hair-lit);border-top:2px solid var(--red);border-radius:0;
+  padding:11px 12px;border:2px solid var(--bone);border-radius:0;
   background:var(--sheet);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
   box-shadow:0 10px 30px rgba(0,0,0,.50);
 }
 #toast[hidden]{display:none}
 #toast p{margin:0;flex:1 1 100%;font-size:12px;color:var(--bone)}
 #toast button,#toast a{flex:1 1 40%;min-height:38px;text-align:center;text-decoration:none;padding:9px 10px}
-#toast .go{color:var(--paper-ink);background:var(--bone);border:1px solid var(--bone);border-radius:0;display:block}
+#toast .go{color:var(--paper-ink);background:var(--lime);border:1px solid var(--lime);border-radius:0;display:block}
 #toast .bad{border-color:var(--red)}
 #out[hidden]{display:none}
 #out a{
   flex:1;display:block;padding:9px 10px;text-align:center;text-decoration:none;
-  color:var(--paper-ink);background:var(--bone);border:1px solid var(--bone);border-radius:0;
+  color:var(--paper-ink);background:var(--lime);border:1px solid var(--lime);border-radius:0;
 }
 #out p{margin:0;flex:1 0 100%;order:2;color:var(--muted);font-size:11px}
 #out .x{flex:none;min-height:34px;padding:6px 10px}
 #tabs{display:flex;flex:none;border-bottom:1px solid var(--hair)}
 #tabs button{flex:1 1 auto;border:0;border-radius:0;background:transparent;color:var(--muted);padding:11px 4px;white-space:nowrap;letter-spacing:.08em}
-#tabs button[aria-selected=true]{color:var(--bone);box-shadow:inset 0 -2px 0 var(--red)}
+#tabs button[aria-selected=true]{color:var(--bone);box-shadow:inset 0 -4px 0 var(--lime)}
+#tabs button{text-transform:uppercase;font-size:11px;font-weight:600;letter-spacing:.12em}
 #panes{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 10px 14px}
 .pane{display:none}
 .pane.on{display:block}
-.card{border:1px solid var(--hair);background:var(--card);padding:10px;margin:10px 0 12px}
+.card{border:1px solid var(--hair);border-left:4px solid var(--teal);background:var(--card);padding:10px 10px 10px 12px;margin:10px 0 12px}
 .card h3{
-  margin:0 0 8px;font-family:var(--serif);font-size:14px;font-weight:500;color:var(--bone);letter-spacing:.04em;
+  margin:0 0 9px;font-family:var(--display);font-size:12px;font-weight:700;color:var(--bone);letter-spacing:.12em;text-transform:uppercase;
   display:flex;justify-content:space-between;align-items:baseline;gap:8px;
 }
-.card h3 span{color:var(--lime);text-transform:none;font-family:var(--sans);font-size:11px}
+.card h3 span{color:var(--lime);text-transform:none;letter-spacing:.02em;font-family:var(--sans);font-weight:500;font-size:11px}
 .grid5{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .grid5 button{
   flex:1 1 18%;min-width:3.2em;padding:7px 2px;
@@ -361,9 +380,9 @@ input[type=range]::-webkit-slider-runnable-track{background:linear-gradient(var(
 .grid5 button{position:relative}
 /* a small + marks the layers: filters that stack on top of a motion filter */
 .grid5 button[data-layer]::after{content:'+';position:absolute;top:3px;right:5px;font-size:11px;line-height:1;color:var(--lime)}
-.grid5 b{font-family:var(--serif);font-size:16px;font-weight:500}
-.grid5 button[aria-pressed=true]{border-color:var(--bone);background:var(--bone);color:var(--paper-ink)}
-.grid5 button[aria-pressed=true] b{color:var(--red)}
+.grid5 b{font-family:var(--display);font-size:16px;font-weight:700}
+.grid5 button[aria-pressed=true]{border-color:var(--lime);background:var(--lime);color:var(--paper-ink)}
+.grid5 button[aria-pressed=true] b{color:var(--paper-ink)}
 /* long names (Langzeitbelichtung) break inside the button rather than out of it */
 .grid5 em{font-style:normal;font-size:9px;color:var(--muted);max-width:100%;text-align:center;overflow-wrap:anywhere;hyphens:auto;-webkit-hyphens:auto}
 .grid5 button[aria-pressed=true] em{color:var(--paper-ink)}
@@ -382,12 +401,13 @@ input[type=text]{
 .steps li{margin:0 0 5px}
 .card h3 b,.card p b{color:var(--bone);font-weight:600}
 h2{
-  margin:18px 0 6px;font-family:var(--serif);font-size:13px;font-weight:500;color:var(--bone);
-  letter-spacing:.06em;border-bottom:1px solid var(--hair);padding-bottom:6px;
+  margin:18px 0 6px;font-family:var(--display);font-size:12px;font-weight:700;color:var(--bone);
+  letter-spacing:.12em;text-transform:uppercase;border-bottom:1px solid var(--hair);padding-bottom:6px;
   display:flex;align-items:center;gap:8px;
 }
-/* a small vermilion square marks each section, like a seal in a margin */
-h2::before{content:'';width:6px;height:6px;background:var(--red);flex:none}
+/* three printed bars mark each section */
+h2::before{content:'';width:16px;height:9px;flex:none;background:linear-gradient(var(--red) 0 3px,transparent 3px 3px,transparent 3px 3px) 0 0/100% 100%,
+  linear-gradient(var(--lime),var(--lime)) 0 3px/11px 3px no-repeat,linear-gradient(var(--teal),var(--teal)) 0 6px/6px 3px no-repeat}
 .row{display:flex;align-items:center;gap:10px;min-height:34px}
 /* labels wrap rather than clip: other languages run longer than English */
 .row label{flex:0 0 8.5em;color:var(--muted);line-height:1.2;overflow-wrap:break-word;hyphens:auto}
@@ -398,10 +418,10 @@ h2::before{content:'';width:6px;height:6px;background:var(--red);flex:none}
   padding:8px 0;border-radius:0;color:var(--bone);justify-content:flex-start;
 }
 .tally i{
-  width:9px;height:9px;flex:none;border-radius:50%;background:rgba(236,228,211,.10);
+  width:9px;height:9px;flex:none;border-radius:50%;background:rgba(239,230,210,.10);
   box-shadow:inset 0 0 0 1px var(--ink);
 }
-.tally[aria-pressed=true] i{background:var(--red);box-shadow:0 0 7px rgba(217,58,31,.55),inset 0 0 0 1px var(--ink)}
+.tally[aria-pressed=true] i{background:var(--red);box-shadow:0 0 7px rgba(210,65,44,.55),inset 0 0 0 1px var(--ink)}
 .tally span{flex:1;text-align:left}
 .tally em{font-style:normal;color:var(--muted);font-size:11px;min-width:0;max-width:62%;text-align:right;line-height:1.2;overflow-wrap:break-word;hyphens:auto}
 .grid2{display:flex;gap:6px;flex-wrap:wrap}
@@ -413,12 +433,12 @@ h2::before{content:'';width:6px;height:6px;background:var(--red);flex:none}
   left:calc(12px + env(safe-area-inset-left));
   right:calc(86px + env(safe-area-inset-right));
   max-width:36ch;margin:0 auto;padding:16px 16px 14px;
-  border:1px solid var(--hair-lit);border-top:2px solid var(--red);border-radius:0;
+  border:2px solid var(--bone);border-radius:0;
   background:var(--sheet);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
-  box-shadow:0 18px 50px rgba(0,0,0,.62);
+  box-shadow:7px 7px 0 var(--teal),0 18px 50px rgba(0,0,0,.5);
 }
 #coach[hidden]{display:none}
-#coach h2{margin:0 0 12px;border:0;padding:0;color:var(--bone);font-size:17px;letter-spacing:.03em;line-height:1.3}
+#coach h2{margin:0 0 12px;border:0;padding:0;color:var(--bone);font-size:16px;letter-spacing:.02em;text-transform:none;line-height:1.3}
 #coach h2::before{display:none}
 #coach ol{margin:0;padding-left:1.25em;color:var(--muted);font-size:12px;line-height:1.5}
 #coach ol li{margin:0 0 8px}
@@ -426,7 +446,7 @@ h2::before{content:'';width:6px;height:6px;background:var(--red);flex:none}
 #coach .after{margin:2px 0 12px;color:var(--muted);font-size:11px}
 #coach .acts{display:flex;gap:6px}
 #coach .acts button{flex:1}
-#coachOk{border-color:var(--bone);color:var(--paper-ink);background:var(--bone)}
+#coachOk{border-color:var(--lime);color:var(--paper-ink);background:var(--lime);font-weight:700}
 #nocam{
   position:absolute;z-index:5;top:50%;transform:translateY(-50%);
   left:calc(16px + env(safe-area-inset-left));right:calc(90px + env(safe-area-inset-right));
@@ -469,7 +489,7 @@ h2::before{content:'';width:6px;height:6px;background:var(--red);flex:none}
     border-radius:0;border-top:0;border-left:1px solid var(--hair-lit);
   }
   #sheetHandle{display:none}
-  #scrim{background:rgba(17,15,12,.45)}
+  #scrim{background:rgba(14,15,20,.45)}
   /* the panel is a column on wide screens, so the main-screen controls
      keep to the picture rather than hiding underneath it */
   body.panel #rail{right:calc(372px + env(safe-area-inset-right))}
@@ -555,8 +575,9 @@ h2::before{content:'';width:6px;height:6px;background:var(--red);flex:none}
 
   <div id="gate">
     <div id="langPick"><select id="langGate" aria-label="Language"></select></div>
-    <h1 data-echo="eltrace"><span>eltrace</span></h1>
-    <p>A camera that traces. It works out how things are moving, then stops refreshing the picture &mdash; so the motion keeps dragging pixels that should have been replaced. You get the trace of a corrupted video file, live.</p>
+    <div id="gateBand" aria-hidden="true"></div>
+    <h1><svg viewBox="0 0 458 100" aria-hidden="true"><defs><mask id="wmCut"><rect x="-10" y="-10" width="500" height="120" fill="#fff"/><rect x="-10" y="47" width="500" height="5" fill="#000"/></mask></defs><g mask="url(#wmCut)"><g fill="#D2412C" stroke="#D2412C" transform="translate(5 4)" style="mix-blend-mode:multiply"><g ><path d="M0 0h16v100H0zM0 0h56v16H0zM0 42h44v16H0zM0 84h56v16H0z"/><path d="M68 0h16v100H68zM68 84h52v16H68z"/><g transform="translate(-14 0)"><path d="M132 0h60v16h-60zM154 0h16v100h-16z"/><path d="M204 0h16v100h-16z"/><path d="M212 8h22a21 21 0 0 1 0 42h-22" fill="none" stroke-width="16"/><path d="M232 50l26 50" fill="none" stroke-width="16"/><path d="M280 100V36a22 22 0 0 1 44 0v64" fill="none" stroke-width="16"/><path d="M280 54h44v14h-44z"/><path d="M402 8h-18a32 42 0 0 0 0 84h18" fill="none" stroke-width="16"/><path d="M414 0h16v100h-16zM414 0h56v16h-56zM414 42h44v16h-44zM414 84h56v16h-56z"/></g></g></g><g fill="#1B1A17" stroke="#1B1A17"><g ><path d="M0 0h16v100H0zM0 0h56v16H0zM0 42h44v16H0zM0 84h56v16H0z"/><path d="M68 0h16v100H68zM68 84h52v16H68z"/><g transform="translate(-14 0)"><path d="M132 0h60v16h-60zM154 0h16v100h-16z"/><path d="M204 0h16v100h-16z"/><path d="M212 8h22a21 21 0 0 1 0 42h-22" fill="none" stroke-width="16"/><path d="M232 50l26 50" fill="none" stroke-width="16"/><path d="M280 100V36a22 22 0 0 1 44 0v64" fill="none" stroke-width="16"/><path d="M280 54h44v14h-44z"/><path d="M402 8h-18a32 42 0 0 0 0 84h18" fill="none" stroke-width="16"/><path d="M414 0h16v100h-16zM414 0h56v16h-56zM414 42h44v16h-44zM414 84h56v16h-56z"/></g></g></g></g></svg><span class="sr">eltrace</span></h1>
+    <p class="lead">A camera that traces. It works out how things are moving, then stops refreshing the picture &mdash; so the motion keeps dragging pixels that should have been replaced. You get the trace of a corrupted video file, live.</p>
     <button id="start">Start camera</button>
     <button id="startDemo" class="ghost">Continue without camera</button>
     <p style="font-size:11px">Nothing is uploaded. The picture, the clips and the stills never leave this device.</p>
@@ -3015,43 +3036,40 @@ window.addEventListener('keydown', function(e){
 var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
               || window.navigator.standalone === true;
 
-/* The icon is the start screen in miniature: "el" in ink across a vermilion
-   sun on washi paper. Literal hex, because canvas cannot see CSS.
-
-   Centred on the ink itself, not on the em box: "el" has an ascender and no
-   descender, so a 'middle' baseline parks it visibly high.
+/* The icon is the start poster in miniature: cream stock, teal arcs from a
+   corner, and the constructed "EL" of the wordmark, printed in black over a
+   vermilion pass a hair out of register. Drawn from rectangles, so it does
+   not depend on any font. Literal hex, because canvas cannot see CSS.
 
    safe=true shrinks it for the maskable icon, which Android crops to a circle. */
-var ICON_INK = '#1D1A15', ICON_RED = '#D93A1F', ICON_PAPER = '#EAE2CF';
+var ICON_INK = '#1B1A17', ICON_RED = '#D2412C', ICON_PAPER = '#EFE6D2', ICON_TEAL = '#2F7F75', ICON_GOLD = '#E0A93B';
 function appIcon(px, safe){
   var cv = document.createElement('canvas');
   cv.width = cv.height = px;
   var c = cv.getContext('2d');
-  /* washi ground, a vermilion sun, "el" in ink across it */
   c.fillStyle = ICON_PAPER; c.fillRect(0, 0, px, px);
-  c.fillStyle = ICON_RED;
-  c.beginPath(); c.arc(px / 2, px / 2, px * (safe ? 0.27 : 0.33), 0, Math.PI * 2); c.fill();
-
-  var budget = px * (safe ? 0.56 : 0.70);             // width the glyphs may use
-  var font = function(sz){
-    return '500 ' + sz + 'px "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", Georgia, "Times New Roman", serif';
-  };
-  /* shrink until the pair fits the budget, so a wider fallback face
-     cannot push the letters off the icon */
-  var size = Math.round(px * (safe ? 0.40 : 0.50));
-  for(var i = 0; i < 12; i++){
-    c.font = font(size);
-    if(c.measureText('el').width <= budget) break;
-    size = Math.round(size * 0.93);
+  /* teal arcs from the bottom-left corner */
+  c.save(); c.beginPath(); c.rect(0, 0, px, px); c.clip();
+  c.strokeStyle = ICON_TEAL; c.lineWidth = px * 0.035;
+  for(var r = px * 0.08; r < px * 0.5; r += px * 0.075){
+    c.beginPath(); c.arc(0, px, r, -Math.PI / 2, 0); c.stroke();
   }
-  c.font = font(size);
-  c.textAlign = 'center';
-  c.textBaseline = 'alphabetic';
-  var m = c.measureText('el');
-  var up = m.actualBoundingBoxAscent  || size * 0.72;
-  var dn = m.actualBoundingBoxDescent || 0;
-  c.fillStyle = ICON_INK;
-  c.fillText('el', px / 2, px / 2 + (up - dn) / 2);     // centre the ink box
+  /* a mustard disc in the top-right corner */
+  c.fillStyle = ICON_GOLD; c.beginPath(); c.arc(px, 0, px * 0.26, 0, Math.PI * 2); c.fill();
+  c.restore();
+  /* E and L on a 116 x 100 grid, as in the wordmark */
+  var E = [[0,0,16,100],[0,0,56,16],[0,42,44,16],[0,84,56,16]];
+  var Lr = [[68,0,16,100],[68,84,52,16]];
+  var k = px * (safe ? 0.0042 : 0.0054), w = 120 * k, h = 100 * k;
+  var ox = (px - w) / 2, oy = (px - h) / 2;
+  var draw = function(col, dx, dy){
+    c.fillStyle = col;
+    E.concat(Lr).forEach(function(q){ c.fillRect(ox + q[0] * k + dx, oy + q[1] * k + dy, q[2] * k, q[3] * k); });
+  };
+  draw(ICON_RED, 5 * k, 4 * k);
+  draw(ICON_INK, 0, 0);
+  /* the stencil cut through the middle */
+  c.fillStyle = ICON_PAPER; c.fillRect(ox - 2 * k, oy + 47 * k, w + 12 * k, 5 * k);
   return cv.toDataURL('image/png');
 }
 /* Nothing to install: the app runs in the browser, and adding it to the home
@@ -3065,7 +3083,7 @@ function appIcon(px, safe){
       description: 'Real-time datamosh for video and camera.',
       start_url: location.href.split('#')[0],
       scope: './', display: 'standalone', orientation: 'any',
-      background_color: '#14120F', theme_color: '#14120F',
+      background_color: '#121318', theme_color: '#121318',
       icons: [
         { src: appIcon(192), sizes: '192x192', type: 'image/png', purpose: 'any' },
         { src: appIcon(512), sizes: '512x512', type: 'image/png', purpose: 'any' },
