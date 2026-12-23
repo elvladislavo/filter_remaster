@@ -1560,6 +1560,7 @@ uniform float uColorOn, uSat, uHue;
 uniform float uNegOn, uNegAmount;
 uniform float uThermOn, uThermAmount;
 uniform float uCycOn, uCycMode, uCycT, uCycBands, uCycMix;
+uniform float uCycB, uCycC;   // older colour-cycle styles combined under the newest, -1 = none
 uniform float uBentOn, uBentColor, uBentCycle, uBentSolar, uBentDrip, uBentLines, uBentSpark, uBentTear, uBentChaos, uBentHalo, uBentSwap, uBentSync, uBentBursts, uBentPal, uBentDark, uBentVig, uBentGain;
 uniform float uCellsOn, uCellsAmount, uCellsSize;
 ` + COMMON + `
@@ -1623,8 +1624,8 @@ vec3 rgb2hsv(vec3 c){
   return vec3(abs(q.z + (q.w - q.y) / (6.0 * q.x + 1e-10)), d / (q.x + 1e-10), q.x);
 }
 vec3 cosPal(float x, vec3 a, vec3 b, vec3 c, vec3 d){ return a + b * cos(6.2831853 * (c * x + d)); }
-vec3 colourCycle(vec3 col, vec2 uv){
-  float L = luma(col), t = uCycT, bands = uCycBands, m = uCycMode;
+vec3 colourCycle(vec3 col, vec2 uv, float m){
+  float L = luma(col), t = uCycT, bands = uCycBands;
   vec3 o;
   if (m < 0.5) o = hsv2rgb(vec3(fract(L * bands - t), 1.0, 0.35 + 0.65 * L));              // Rainbow
   else if (m < 1.5){ vec3 h = rgb2hsv(col); h.x = fract(h.x + t); h.y = min(1.0, h.y * 1.6 + 0.15); o = hsv2rgb(h); }  // Hue spin
@@ -1746,14 +1747,19 @@ vec3 sampleShift(vec2 uv){
 }
 
 vec3 shade(vec2 uv){
-  vec3 c = sampleShift(uv);
+  /* a bent circuit makes the base picture, so the colour layers still go on top */
+  vec3 c = uBentOn > 0.5 ? bent(uv) : sampleShift(uv);
   if (uColorOn > 0.5){
     c = rotateHue(c, uHue);
     c = mix(vec3(luma(c)), c, uSat);
   }
   if (uNegOn > 0.5)   c = mix(c, 1.0 - c, uNegAmount);
   if (uThermOn > 0.5) c = mix(c, thermal(luma(c)), uThermAmount);
-  if (uCycOn > 0.5)   c = colourCycle(clamp(c, 0.0, 1.0), uv);
+  if (uCycOn > 0.5){
+    if (uCycB > -0.5) c = colourCycle(clamp(c, 0.0, 1.0), uv, uCycB);
+    if (uCycC > -0.5) c = colourCycle(clamp(c, 0.0, 1.0), uv, uCycC);
+    c = colourCycle(clamp(c, 0.0, 1.0), uv, uCycMode);
+  }
   if (uScanOn > 0.5){
     float s = 0.5 + 0.5 * sin(uv.y * uScanDensity * 6.2831853);
     c *= 1.0 - uScanOpacity * s;
@@ -1788,19 +1794,22 @@ void main(){
   if (uDispOn > 0.5) uv = blockDisplace(uv);
   vec3 col;
 
-  if (uBentOn > 0.5){
-    col = bent(uv);
-  } else if (uAsciiOn > 0.5){
+  if (uAsciiOn > 0.5){
     vec2 cells = max(vec2(4.0), floor(uResolution / max(uCell, 4.0)));
     vec2 inv = 1.0 / cells;
     vec2 id = floor(uv * cells);
     vec2 f  = fract(uv * cells);
     vec2 ctr = (id + 0.5) * inv;
-    vec3 avg = shade(ctr + inv * vec2(-0.25, -0.25))
-             + shade(ctr + inv * vec2( 0.25, -0.25))
-             + shade(ctr + inv * vec2(-0.25,  0.25))
-             + shade(ctr + inv * vec2( 0.25,  0.25));
-    avg *= 0.25;
+    vec3 avg;
+    /* a bent circuit is costly per sample: one per cell is enough under glyphs */
+    if (uBentOn > 0.5) avg = shade(ctr);
+    else {
+      avg = shade(ctr + inv * vec2(-0.25, -0.25))
+          + shade(ctr + inv * vec2( 0.25, -0.25))
+          + shade(ctr + inv * vec2(-0.25,  0.25))
+          + shade(ctr + inv * vec2( 0.25,  0.25));
+      avg *= 0.25;
+    }
     /* lifted shadows, so dark parts of the picture still get characters */
     float lum = pow(clamp(luma(avg), 0.0, 0.9999), 0.75);
     float idx = floor(lum * uCharCount);
@@ -2987,8 +2996,31 @@ function stackConfig(names){
     else for(var i = fs.length - 1; i >= 0; i--){ if(fs[i].cfg[keys[0]] === true){ src = fs[i]; break; } }
     if(!src) return;
     keys.forEach(function(k){ if(k in src.cfg) out[k] = src.cfg[k]; });
+    /* several bent circuits: every knob as far as any of them turns it, every
+       switch that any of them throws; palette, darkness, gain and vignette
+       come from the newest */
+    if(keys[0] === 'bentOn'){
+      var bents = fs.filter(function(f){ return f.cfg.bentOn === true; });
+      if(bents.length > 1) g.rows.forEach(function(r){
+        if(r.type === 'toggle' || /^bent(Pal|Dark|Gain|Vig)$/.test(r.k)) return;
+        var vals = bents.map(function(f){ return (r.k in f.cfg) ? f.cfg[r.k] : DEFAULTS[r.k]; });
+        out[r.k] = r.type === 'select'
+          ? (vals.indexOf('1') >= 0 ? '1' : '0')
+          : Math.max.apply(null, vals.map(Number));
+      });
+    }
   });
   return out;
+}
+/* colour cycles combined run one after another: the older styles (up to two)
+   go under the newest, which follows the panel */
+var cycChain = [-1, -1];
+function setCycChain(names){
+  var modes = names.filter(function(n){ return BYNAME[n] && BYNAME[n].cfg.cycOn === true; })
+                   .map(function(n){ return parseFloat(BYNAME[n].cfg.cycMode); });
+  modes.pop();
+  modes = modes.slice(-2);
+  cycChain = [modes.length > 0 ? modes[0] : -1, modes.length > 1 ? modes[1] : -1];
 }
 
 var plabel = document.getElementById('plabel');
@@ -3025,7 +3057,7 @@ function usePreset(name, cfg){
   }
   applyConfig(DEFAULTS);
   applyConfig(cfg);
-  activePreset = name; stack = [];
+  activePreset = name; stack = []; setCycChain([]);
   setText(plabel, '{a}', { a: name });
   syncPresetButtons();
   clearBuffers();
@@ -3035,6 +3067,7 @@ function useStack(names){
   activePreset = stack.length ? null : 'Off';
   applyConfig(DEFAULTS);
   applyConfig(stack.length ? stackConfig(stack) : BYNAME.Off.cfg);
+  setCycChain(stack);
   setText(plabel, '{a}', { a: (stack.length ? stack : ['Off']).map(function(n){ return { t: n }; }) });
   syncPresetButtons();
   clearBuffers();
@@ -3047,7 +3080,7 @@ function toggleFilter(name){
   if(i >= 0) next.splice(i, 1);
   else {
     /* up to three motion filters chain; a fourth pushes out the oldest.
-       Layers (ASCII, Negative, Thermal) always stay */
+       Layers (ASCII, Negative, Thermal, colour cycles, bent circuits) always stay */
     if(!BYNAME[name].overlay){
       var movers = next.filter(function(n){ return !BYNAME[n].overlay; });
       if(movers.length >= MAX_STAGES) next.splice(next.indexOf(movers[0]), 1);
@@ -3592,6 +3625,7 @@ function frame(){
     uNegOn: P.negOn ? 1 : 0, uNegAmount: P.negAmount,
     uThermOn: P.thermOn ? 1 : 0, uThermAmount: P.thermAmount,
     uCycOn: P.cycOn ? 1 : 0, uCycMode: parseFloat(P.cycMode), uCycT: cycT, uCycBands: P.cycBands, uCycMix: P.cycMix,
+    uCycB: cycChain[0], uCycC: cycChain[1],
     uBentOn: P.bentOn ? 1 : 0, uBentPal: parseFloat(P.bentPal), uBentColor: P.bentColor, uBentCycle: P.bentCycle,
     uBentSolar: P.bentSolar, uBentDrip: P.bentDrip, uBentLines: P.bentLines, uBentSpark: P.bentSpark, uBentTear: P.bentTear,
     uBentChaos: P.bentChaos, uBentDark: P.bentDark, uBentGain: P.bentGain, uBentVig: P.bentVig,
