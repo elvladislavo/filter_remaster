@@ -3008,8 +3008,11 @@ function syncPresetButtons(){
     b.setAttribute('aria-pressed', String(lit));
     if(lit && b.parentNode && b.parentNode.id === 'strip') live = b;
   });
-  /* keep the selected chip in sight when the choice came from the panel */
-  if(live){
+  /* keep the selected chip in sight when the choice came from the panel;
+     a tap in the row leaves the row where it is, or combining would jump
+     back to the filter picked first */
+  var fromStrip = stripTap; stripTap = false;
+  if(live && !fromStrip){
     try { live.scrollIntoView({ block:'nearest', inline:'center', behavior:'smooth' }); }
     catch(err){}
   }
@@ -3056,6 +3059,7 @@ function toggleFilter(name){
   useStack(next);
 }
 var stackMode = false;
+var stripTap = false;   // the choice came from the row itself, which is already where the thumb is
 (function buildFilterButtons(){
   var grid = document.getElementById('filters'), strip = document.getElementById('strip');
   /* + Stack: while it is lit, taps in the row add and remove filters instead of switching */
@@ -3083,7 +3087,7 @@ var stackMode = false;
       /* the row on the main screen picks one filter, unless + Stack is on;
          in Options every tap stacks */
       b.addEventListener('click', host === strip
-        ? function(){ if(stackMode) toggleFilter(x.t); else useStack([x.t]); }
+        ? function(){ stripTap = true; if(stackMode) toggleFilter(x.t); else useStack([x.t]); }
         : function(){ toggleFilter(x.t); });
       host.appendChild(b);
     });
