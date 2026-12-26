@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>keyless</title>
+<style>
+:root{--fg:#EDEDED;--dim:#7A7A7A;--hot:#FF3B1F;--line:#2A2A2A;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:#000;color:var(--fg);font:14px/1.4 -apple-system,system-ui,"Segoe UI",sans-serif;overflow:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+button,select{font:inherit;color:inherit}
+#stage{position:fixed;inset:0;display:grid;place-items:center;background:#000}
+#out{width:100%;height:100%;object-fit:cover;display:block}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;pointer-events:none;transition:opacity .12s}
+body.hold #cam{opacity:.35}
+body.mirror #out,body.mirror #cam{transform:scaleX(-1)}
+
+/* top bar */
+#top{position:fixed;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;background:linear-gradient(#000a,#0000)}
+#top b{font:800 15px var(--mono);letter-spacing:-.02em}
+#fps{font:11px var(--mono);color:var(--dim);margin-right:auto}
+.chip{min-height:34px;padding:0 11px;border:1px solid #fff3;background:#0008;border-radius:17px;font:600 12px var(--mono)}
+.chip[aria-pressed="true"]{border-color:var(--hot);color:var(--hot)}
+
+/* the four pads and the record button */
+#pads{position:fixed;left:0;right:0;bottom:0;padding:10px 10px calc(12px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(4,1fr);gap:8px;background:linear-gradient(#0000,#000c 30%)}
+.pad{height:70px;border:1px solid #fff3;border-radius:14px;background:#0009;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;touch-action:none}
+.pad b{font:800 14px var(--mono);letter-spacing:.02em}
+.pad i{font:normal 10px var(--mono);color:var(--dim)}
+.pad.on{background:var(--hot);border-color:var(--hot);color:#000}
+.pad.on i{color:#000a}
+#rec{grid-column:1/-1;height:52px;border-radius:14px;border:1px solid #fff3;background:#0009;font:800 14px var(--mono);display:flex;align-items:center;justify-content:center;gap:10px}
+#rec::before{content:'';width:14px;height:14px;border-radius:50%;background:var(--hot)}
+#rec.on{background:#fff;color:#000}
+#rec.on::before{border-radius:3px;background:#000;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.2}}
+
+/* settings */
+#sheet{position:fixed;right:10px;top:calc(54px + env(safe-area-inset-top));width:min(300px,calc(100% - 20px));padding:14px;border:1px solid var(--line);border-radius:14px;background:#0b0b0bf2;display:flex;flex-direction:column;gap:12px}
+#sheet[hidden]{display:none}
+#sheet label{display:flex;justify-content:space-between;align-items:center;gap:10px;font:12px var(--mono);color:#bbb}
+#sheet select,#sheet input[type=range]{width:55%}
+#sheet select{background:#151515;border:1px solid var(--line);border-radius:8px;padding:6px}
+#sheet p{margin:0;font:11px/1.45 var(--mono);color:var(--dim)}
+input[type=range]{accent-color:var(--hot)}
+input[type=checkbox]{accent-color:var(--hot);width:18px;height:18px}
+
+/* start screen */
+#gate{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;justify-content:flex-end;gap:14px;padding:24px 22px calc(26px + env(safe-area-inset-bottom));background:#000}
+#gate h1{margin:0;font:900 clamp(54px,17vw,96px)/.85 var(--mono);letter-spacing:-.07em}
+#gate h1 span{color:var(--hot)}
+#gate p{margin:0;max-width:34ch;color:#bdbdbd}
+#gate ul{margin:0;padding:0;list-style:none;display:grid;gap:6px;font:12px/1.4 var(--mono);color:#9a9a9a}
+#gate ul b{color:var(--fg)}
+#go{height:58px;border:0;border-radius:14px;background:var(--hot);color:#000;font:800 17px var(--mono)}
+#go:disabled{opacity:.4}
+#gate small{font:11px var(--mono);color:var(--dim)}
+#err{color:var(--hot)!important}
+#toast{position:fixed;left:50%;top:calc(60px + env(safe-area-inset-top));transform:translateX(-50%);padding:9px 14px;border-radius:10px;background:#fff;color:#000;font:600 12px var(--mono);max-width:90%;text-align:center}
+#toast[hidden]{display:none}
+#saved{position:fixed;inset:0;z-index:6;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;padding:20px;background:#000e}
+#saved[hidden]{display:none}
+#saved video{max-width:100%;max-height:62vh;border-radius:10px}
+#saved div{display:flex;gap:8px}
+#saved a,#saved button{min-height:44px;padding:0 18px;border-radius:12px;border:1px solid #fff4;background:#111;display:inline-flex;align-items:center;text-decoration:none;font:700 13px var(--mono)}
+#saved a{background:var(--hot);border-color:var(--hot);color:#000}
+@media (min-width:760px){#pads{left:50%;right:auto;width:560px;transform:translateX(-50%)}}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="out" width="16" height="9"></canvas></div>
+<video id="cam" playsinline muted autoplay></video>
+
+<div id="top">
+  <b>keyless</b><span id="fps"></span>
+  <button class="chip" id="flip" aria-label="Switch camera">FLIP</button>
+  <button class="chip" id="more" aria-pressed="false" aria-controls="sheet">SET</button>
+</div>
+
+<div id="sheet" hidden>
+  <label>Size <select id="size"><option value="480">480p · fastest</option><option value="720" selected>720p</option><option value="1080">1080p</option></select></label>
+  <label>Bitrate <select id="rate"><option value="600000">low · blocky</option><option value="2000000" selected>mid</option><option value="6000000">high · fine</option></select></label>
+  <label>Stretch × <input id="mult" type="range" min="2" max="8" step="1" value="4"></label>
+  <label>Let the encoder clean up <input id="auto" type="checkbox"></label>
+  <p>Hold a pad to use it, tap it to lock it on. Keys: F, B, S, C, R. With clean-up off, keyframes the encoder adds on its own are thrown away, so the trace never resets until you press Clean.</p>
+</div>
+
+<div id="pads" hidden>
+  <button class="pad" data-k="hold" data-key="f"><b>FREEZE</b><i>stop decoding</i></button>
+  <button class="pad" data-k="bloom" data-key="b"><b>BLOOM</b><i>repeat motion</i></button>
+  <button class="pad" data-k="stretch" data-key="s"><b>STRETCH</b><i>motion ×4</i></button>
+  <button class="pad" data-k="clean" data-key="c"><b>CLEAN</b><i>keyframe</i></button>
+  <button id="rec">REC</button>
+</div>
+
+<div id="gate">
+  <h1>key<span>less</span></h1>
+  <p>A live camera run through a real H.264 encoder and decoder, with the keyframes taken out. Motion keeps moving the old picture.</p>
+  <ul>
+    <li><b>FREEZE</b> stops the picture; let go and it smears into place.</li>
+    <li><b>BLOOM</b> plays the last movement over and over.</li>
+    <li><b>STRETCH</b> multiplies every movement. <b>CLEAN</b> resets.</li>
+  </ul>
+  <button id="go">Start camera</button>
+  <small id="note">Everything runs on this device. Nothing is uploaded.</small>
+</div>
+<div id="toast" hidden></div>
+<div id="saved" hidden><video id="clip" playsinline controls muted loop autoplay></video><div><a id="dl" download>Save</a><button id="close">Close</button></div></div>
+
+<script>
+'use strict';
+var $ = function(id){ return document.getElementById(id); };
+var out = $('out'), cam = $('cam');
+var ctx = out.getContext('2d', { alpha: false, desynchronized: true });
+var S = { hold: false, bloom: false, stretch: false };
+var stream = null, facing = 'environment';
+var enc = null, dec = null, decCfg = null, W = 0, H = 0, codec = '';
+var waitKey = true;      // decoder needs a keyframe first
+var askKey = 0;          // keyframes we asked for, still on their way
+var wantKey = false;     // ask the encoder for one with the next frame
+var lastDelta = null;    // the movement BLOOM replays
+var epoch = 0;           // bumped on every restart, so old callbacks bow out
+var shown = 0, fpsT = performance.now();
+
+function toast(t, ms){ var e = $('toast'); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function(){ e.hidden = true; }, ms || 2200); }
+
+var OK = 'VideoEncoder' in window && 'VideoDecoder' in window && 'VideoFrame' in window;
+if(!OK){
+  $('go').disabled = true;
+  $('note').id = 'err';
+  document.querySelector('#gate small').textContent = 'This browser has no WebCodecs. Use Chrome, Edge, or Safari 17 or newer.';
+}
+
+/* the lowest H.264 level that fits the picture, hardware first */
+async function pickCodec(w, h){
+  var area = w * h, list = [];
+  if(area <= 414720) list.push('avc1.42E01E');   // level 3.0
+  if(area <= 921600) list.push('avc1.42E01F');   // level 3.1
+  list.push('avc1.42E028', 'avc1.42E032', 'avc1.4D4028', 'avc1.640028');
+  var base = { width: w, height: h, bitrate: +$('rate').value, framerate: 30, latencyMode: 'realtime', avc: { format: 'avc' } };
+  for(var hw of ['prefer-hardware', 'no-preference']){
+    for(var c of list){
+      var cfg = Object.assign({ codec: c, hardwareAcceleration: hw }, base);
+      try { var r = await VideoEncoder.isConfigSupported(cfg); if(r.supported) return r.config; } catch(e){}
+    }
+  }
+  throw new Error('No H.264 encoder for ' + w + '×' + h);
+}
+
+function makeDecoder(my){
+  if(dec && dec.state !== 'closed') try { dec.close(); } catch(e){}
+  dec = new VideoDecoder({
+    output: function(f){
+      if(my === epoch){ ctx.drawImage(f, 0, 0, W, H); shown++; }
+      f.close();
+    },
+    error: function(){
+      /* a decoder can refuse a stream we broke on purpose: start it again from a clean keyframe */
+      if(my !== epoch) return;
+      waitKey = true; wantKey = true;
+      setTimeout(function(){ if(my === epoch && decCfg){ makeDecoder(my); dec.configure(decCfg); } }, 0);
+    }
+  });
+}
+
+function send(chunk, times){
+  for(var i = 0; i < times; i++){
+    if(dec.decodeQueueSize > 8) break;        // never let the screen fall behind the camera
+    dec.decode(chunk);
+  }
+}
+
+function onChunk(my, chunk, meta){
+  if(my !== epoch) return;
+  if(meta && meta.decoderConfig){
+    decCfg = meta.decoderConfig;
+    if(dec.state === 'unconfigured' || dec.state === 'configured'){ try { dec.configure(decCfg); } catch(e){} }
+  }
+  if(dec.state !== 'configured') return;
+  var key = chunk.type === 'key';
+  if(key){
+    if(askKey > 0) askKey--;
+    else if(!waitKey && !$('auto').checked) return;   // the encoder's own keyframe: thrown away
+    waitKey = false; lastDelta = null;
+    send(chunk, 1);
+    return;
+  }
+  if(waitKey || S.hold) return;
+  if(S.bloom){
+    if(!lastDelta) lastDelta = chunk;
+    send(lastDelta, 1);
+    return;
+  }
+  lastDelta = chunk;
+  send(chunk, S.stretch ? +$('mult').value : 1);
+}
+
+var scaler = null, sctx = null;
+async function startCodec(){
+  var my = ++epoch;
+  if(enc && enc.state !== 'closed') try { enc.close(); } catch(e){}
+  W = cam.videoWidth & ~1; H = cam.videoHeight & ~1;
+  if(!W || !H) return;
+  out.width = W; out.height = H;
+  /* odd camera sizes go through a canvas; even ones are encoded straight from the video */
+  if(W !== cam.videoWidth || H !== cam.videoHeight){ scaler = new OffscreenCanvas(W, H); sctx = scaler.getContext('2d'); }
+  else { scaler = null; sctx = null; }
+  var cfg = await pickCodec(W, H);
+  if(my !== epoch) return;
+  codec = cfg.codec;
+  waitKey = true; askKey = 0; wantKey = true; lastDelta = null; decCfg = null;
+  makeDecoder(my);
+  enc = new VideoEncoder({
+    output: function(c, m){ onChunk(my, c, m); },
+    error: function(e){ if(my === epoch){ toast('Encoder stopped, restarting'); setTimeout(startCodec, 300); } }
+  });
+  enc.configure(cfg);
+  pump(my);
+}
+
+function pump(my){
+  if(my !== epoch) return;
+  if(cam.videoWidth && ((cam.videoWidth & ~1) !== W || (cam.videoHeight & ~1) !== H)){ startCodec(); return; } // phone turned
+  if(enc.state === 'configured' && enc.encodeQueueSize < 2){   // drop a camera frame rather than queue it
+    var src = cam;
+    if(sctx){ sctx.drawImage(cam, 0, 0, W, H); src = scaler; }
+    try {
+      var f = new VideoFrame(src, { timestamp: Math.round(performance.now() * 1000) });
+      var k = wantKey;
+      if(k){ wantKey = false; askKey++; }
+      enc.encode(f, { keyFrame: k });
+      f.close();
+    } catch(e){}
+  }
+  if(cam.requestVideoFrameCallback) cam.requestVideoFrameCallback(function(){ pump(my); });
+  else requestAnimationFrame(function(){ pump(my); });
+}
+
+function clean(){ wantKey = true; }
+
+async function openCam(){
+  if(stream) stream.getTracks().forEach(function(t){ t.stop(); });
+  var h = +$('size').value, w = Math.round(h * 16 / 9);
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: facing, width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 30 } }
+  });
+  cam.srcObject = stream;
+  await cam.play();
+  var s = stream.getVideoTracks()[0].getSettings();
+  document.body.classList.toggle('mirror', s.facingMode === 'user' || facing === 'user' && !s.facingMode);
+  await startCodec();
+}
+
+$('go').addEventListener('click', async function(){
+  this.disabled = true;
+  try {
+    await openCam();
+    $('gate').hidden = true; $('pads').hidden = false;
+  } catch(e){
+    this.disabled = false;
+    var n = document.querySelector('#gate small'); n.id = 'err';
+    n.textContent = e && e.name === 'NotAllowedError' ? 'Camera access was refused. Allow it in the browser settings and try again.' : (e.message || String(e));
+  }
+});
+$('flip').addEventListener('click', function(){ facing = facing === 'user' ? 'environment' : 'user'; openCam().catch(function(e){ toast(e.message); }); });
+$('more').addEventListener('click', function(){ var s = $('sheet'); s.hidden = !s.hidden; this.setAttribute('aria-pressed', String(!s.hidden)); });
+$('size').addEventListener('change', function(){ openCam().catch(function(e){ toast(e.message); }); });
+$('rate').addEventListener('change', function(){ startCodec(); });
+$('mult').addEventListener('input', function(){ document.querySelector('[data-k=stretch] i').textContent = 'motion ×' + this.value; });
+
+/* pads: hold to use, a quick tap locks */
+function setPad(k, on){
+  S[k] = on;
+  document.querySelector('[data-k=' + k + ']').classList.toggle('on', on);
+  if(k === 'hold') document.body.classList.toggle('hold', on);
+}
+document.querySelectorAll('.pad').forEach(function(p){
+  var k = p.dataset.k, t = 0, was = false;
+  if(k === 'clean'){
+    p.addEventListener('pointerdown', function(e){ e.preventDefault(); clean(); p.classList.add('on'); setTimeout(function(){ p.classList.remove('on'); }, 160); });
+    return;
+  }
+  p.addEventListener('pointerdown', function(e){ e.preventDefault(); p.setPointerCapture(e.pointerId); t = performance.now(); was = S[k]; setPad(k, true); });
+  function up(){ if(!t) return; var tap = performance.now() - t < 250; t = 0; setPad(k, tap ? !was : false); }
+  p.addEventListener('pointerup', up); p.addEventListener('pointercancel', up);
+  p.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+});
+var KEYS = { f: 'hold', b: 'bloom', s: 'stretch' };
+addEventListener('keydown', function(e){
+  if(e.repeat || e.target.tagName === 'SELECT' || $('gate').hidden === false) return;
+  var k = e.key.toLowerCase();
+  if(KEYS[k]) setPad(KEYS[k], true);
+  else if(k === 'c') clean();
+  else if(k === 'r') $('rec').click();
+});
+addEventListener('keyup', function(e){ var k = KEYS[e.key.toLowerCase()]; if(k) setPad(k, false); });
+
+/* recording: the canvas as it is shown, plus the mic if allowed. Freeze pauses it. */
+var rec = null, mic = null;
+$('rec').addEventListener('click', async function(){
+  var b = this;
+  if(rec){ rec.stop(); return; }
+  var types = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+  var type = types.find(function(t){ return window.MediaRecorder && MediaRecorder.isTypeSupported(t); });
+  if(!type){ toast('Recording is not supported here'); return; }
+  var vs = out.captureStream(30), tracks = vs.getVideoTracks();
+  try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); tracks = tracks.concat(mic.getAudioTracks()); } catch(e){ mic = null; }
+  var parts = [];
+  rec = new MediaRecorder(new MediaStream(tracks), { mimeType: type, videoBitsPerSecond: 8e6 });
+  rec.ondataavailable = function(e){ if(e.data.size) parts.push(e.data); };
+  rec.onstop = function(){
+    if(mic) mic.getTracks().forEach(function(t){ t.stop(); });
+    rec = null; b.classList.remove('on'); b.textContent = 'REC';
+    var blob = new Blob(parts, { type: type.split(';')[0] }), url = URL.createObjectURL(blob);
+    var d = new Date(), stamp = d.toISOString().slice(0, 19).replace(/[T:]/g, '-');
+    $('clip').src = url; $('dl').href = url; $('dl').download = 'keyless-' + stamp + (type.indexOf('mp4') > 0 ? '.mp4' : '.webm');
+    $('saved').hidden = false;
+  };
+  rec.start(500);
+  b.classList.add('on'); b.textContent = 'STOP';
+});
+$('close').addEventListener('click', function(){ $('saved').hidden = true; URL.revokeObjectURL($('clip').src); $('clip').removeAttribute('src'); });
+
+setInterval(function(){
+  var now = performance.now(), fps = shown * 1000 / (now - fpsT); shown = 0; fpsT = now;
+  if(W) $('fps').textContent = Math.round(fps) + ' fps · ' + W + '×' + H + ' · ' + codec;
+}, 1000);
+document.addEventListener('visibilitychange', function(){ if(!document.hidden && stream && enc) clean(); });
+</script>
+</body>
+</html>
